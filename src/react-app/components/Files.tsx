@@ -73,6 +73,27 @@ const SYSTEM_MODE: 0 | 1 =
 		? 0
 		: 1;
 const FILE_API_BASE = "/api/files";
+const THUMB_CONCURRENCY = 6;
+const FOLDER_PANEL_DEFAULT_HEIGHT = 220;
+const FOLDER_PANEL_MIN_HEIGHT = 120;
+const FOLDER_PANEL_MAX_HEIGHT = 900;
+const FOLDER_PANEL_STORAGE_KEY = "files.folderPanelHeight";
+
+function clampFolderPanelHeight(value: number) {
+	const viewportLimit = window.innerHeight - 120;
+	const upper = Math.max(FOLDER_PANEL_MIN_HEIGHT, Math.min(FOLDER_PANEL_MAX_HEIGHT, viewportLimit));
+	return Math.round(Math.min(upper, Math.max(FOLDER_PANEL_MIN_HEIGHT, value)));
+}
+
+function readStoredFolderPanelHeight() {
+	try {
+		const stored = Number(window.localStorage.getItem(FOLDER_PANEL_STORAGE_KEY));
+		if (Number.isFinite(stored) && stored > 0) return clampFolderPanelHeight(stored);
+	} catch {
+		// ignore storage errors
+	}
+	return FOLDER_PANEL_DEFAULT_HEIGHT;
+}
 
 function getTimestampForFileName(dateValue = new Date()) {
 	const year = dateValue.getFullYear();
@@ -254,7 +275,7 @@ async function loadThumbWithCache(
 	// Try to load thumb from R2 - construct the proper download URL for thumbs folder
 	try {
 		const thumbDownloadUrl = `${FILE_API_BASE}/download?key=${encodeURIComponent(thumbKey)}`;
-		const response = await fetch(thumbDownloadUrl, { cache: "no-store" });
+		const response = await fetch(thumbDownloadUrl);
 		if (response.ok) {
 			return thumbDownloadUrl;
 		}
@@ -311,6 +332,17 @@ export function Files({ embedded }: FilesProps) {
 	const [uploadProgress, setUploadProgress] = useState({ visible: false, percent: 0, label: "Preparing upload..." });
 	const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
 	const [loadingFiles, setLoadingFiles] = useState(false);
+	const [folderPanelHeight, setFolderPanelHeight] = useState<number>(() => readStoredFolderPanelHeight());
+	const [folderResizing, setFolderResizing] = useState(false);
+	const folderResizeRef = useRef<{ startY: number; startHeight: number } | null>(null);
+
+	useEffect(() => {
+		try {
+			window.localStorage.setItem(FOLDER_PANEL_STORAGE_KEY, String(folderPanelHeight));
+		} catch {
+			// ignore storage errors
+		}
+	}, [folderPanelHeight]);
 
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -318,6 +350,7 @@ export function Files({ embedded }: FilesProps) {
 	const uploadFolderSelectRef = useRef<HTMLDivElement | null>(null);
 	const searchInputRef = useRef<HTMLInputElement | null>(null);
 	const statusRef = useRef<string>("");
+	const thumbRequestedRef = useRef<Set<string>>(new Set());
 
 	const setStatusMessage = (message: string, kind: "ok" | "error" | "" = "") => {
 		setStatus(message);
@@ -832,45 +865,89 @@ export function Files({ embedded }: FilesProps) {
 		setUploadFolderActiveIndex((prev) => Math.min(prev, folderSuggestions.length - 1));
 	}, [folderSuggestions.length]);
 
-	// Load thumbnails when enabled
+	// Load thumbnails when enabled: parallel pool, each thumb shown as soon as it is ready
 	useEffect(() => {
 		if (!showThumbs || filteredFiles.length === 0) {
 			return;
 		}
 
-		const loadThumbnails = async () => {
-			const newThumbUrls: Record<string, string> = { ...thumbUrls };
-			let updated = false;
-			const localThumbUrl = "/static-workers/images.jpg";
+		const pending = filteredFiles.filter((file) => {
+			if (!isImageKey(file.Key)) return false;
+			if (thumbRequestedRef.current.has(file.Key)) return false;
+			thumbRequestedRef.current.add(file.Key);
+			return true;
+		});
+		if (!pending.length) return;
 
-			for (const file of filteredFiles) {
-				if (!isImageKey(file.Key)) continue;
-				if (thumbUrls[file.Key]) continue; // Already loaded
+		const publishThumb = (key: string, url: string) => {
+			setThumbUrls((prev) => (prev[key] === url ? prev : { ...prev, [key]: url }));
+		};
 
-				try {
-					if (SYSTEM_MODE === 0) {
-						newThumbUrls[file.Key] = localThumbUrl;
-						updated = true;
-						continue;
-					}
-
-					const signedUrl = await getDownloadUrl(file.Key, false);
-					const thumbUrl = await loadThumbWithCache(settings, file.Key, signedUrl);
-					newThumbUrls[file.Key] = thumbUrl;
-					updated = true;
-				} catch {
-					// Silently fail for this file
+		const loadOne = async (file: FileRecord) => {
+			try {
+				if (SYSTEM_MODE === 0) {
+					publishThumb(file.Key, "/static-workers/images.jpg");
+					return;
 				}
-			}
-
-			if (updated) {
-				setThumbUrls(newThumbUrls);
+				const signedUrl = await getDownloadUrl(file.Key, false);
+				const thumbUrl = await loadThumbWithCache(settings, file.Key, signedUrl);
+				publishThumb(file.Key, thumbUrl);
+			} catch {
+				// Allow a retry on the next run
+				thumbRequestedRef.current.delete(file.Key);
 			}
 		};
 
-		loadThumbnails();
+		let cursor = 0;
+		const runWorker = async () => {
+			while (cursor < pending.length) {
+				const file = pending[cursor];
+				cursor += 1;
+				await loadOne(file);
+			}
+		};
+
+		const workerCount = Math.min(THUMB_CONCURRENCY, pending.length);
+		for (let i = 0; i < workerCount; i++) {
+			void runWorker();
+		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [showThumbs, filteredFiles]);
+
+	const handleFolderResizeStart = (event: React.PointerEvent<HTMLDivElement>) => {
+		event.preventDefault();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		folderResizeRef.current = { startY: event.clientY, startHeight: folderPanelHeight };
+		setFolderResizing(true);
+	};
+
+	const handleFolderResizeMove = (event: React.PointerEvent<HTMLDivElement>) => {
+		const drag = folderResizeRef.current;
+		if (!drag) return;
+		setFolderPanelHeight(clampFolderPanelHeight(drag.startHeight + event.clientY - drag.startY));
+	};
+
+	const handleFolderResizeEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+		folderResizeRef.current = null;
+		setFolderResizing(false);
+		if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+			event.currentTarget.releasePointerCapture(event.pointerId);
+		}
+	};
+
+	const handleFolderResizeKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+		const step = event.shiftKey ? 60 : 20;
+		if (event.key === "ArrowDown") {
+			event.preventDefault();
+			setFolderPanelHeight((prev) => clampFolderPanelHeight(prev + step));
+		} else if (event.key === "ArrowUp") {
+			event.preventDefault();
+			setFolderPanelHeight((prev) => clampFolderPanelHeight(prev - step));
+		} else if (event.key === "Home") {
+			event.preventDefault();
+			setFolderPanelHeight(FOLDER_PANEL_DEFAULT_HEIGHT);
+		}
+	};
 
 	return (
 		<div className={`files-wrapper ${embedded ? "embedded" : ""}`}>
@@ -1007,7 +1084,26 @@ export function Files({ embedded }: FilesProps) {
 								setStatusMessage("All folders selected. Click a folder to load its files.", "ok");
 							}}>All folders</button>
 						</div>
-						<div className="folder-tree-wrap">{renderTreeNodes(folderTreeData.tree)}</div>
+						<div className="folder-tree-wrap" style={{ height: folderPanelHeight }}>{renderTreeNodes(folderTreeData.tree)}</div>
+						<div
+							className={`folder-resize-handle ${folderResizing ? "dragging" : ""}`}
+							role="separator"
+							tabIndex={0}
+							aria-orientation="horizontal"
+							aria-label="Resize folder list"
+							aria-valuemin={FOLDER_PANEL_MIN_HEIGHT}
+							aria-valuemax={FOLDER_PANEL_MAX_HEIGHT}
+							aria-valuenow={folderPanelHeight}
+							title="Drag to resize. Double-click or press Home to reset."
+							onPointerDown={handleFolderResizeStart}
+							onPointerMove={handleFolderResizeMove}
+							onPointerUp={handleFolderResizeEnd}
+							onPointerCancel={handleFolderResizeEnd}
+							onDoubleClick={() => setFolderPanelHeight(FOLDER_PANEL_DEFAULT_HEIGHT)}
+							onKeyDown={handleFolderResizeKey}
+						>
+							<span className="folder-resize-grip" aria-hidden="true" />
+						</div>
 					</div>
 					<div className="table-wrap" hidden={galleryViewEnabled} aria-busy={loadingFiles}>
 						{loadingFiles ? (
@@ -1049,6 +1145,7 @@ export function Files({ embedded }: FilesProps) {
 																	alt={item.Key}
 																	title="Click to preview thumbnail"
 																	loading="lazy"
+																	decoding="async"
 																	src={thumbUrls[item.Key]}
 																	onClick={() => setThumbModalSrc(thumbUrls[item.Key])}
 																	style={{ cursor: "pointer" }}
