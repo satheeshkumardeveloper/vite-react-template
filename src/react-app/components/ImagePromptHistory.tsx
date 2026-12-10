@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import "../styles/ImagePrompt.css";
 
 type SavedPrompt = {
@@ -247,6 +248,12 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 	const [showSelectionScopeDialog, setShowSelectionScopeDialog] = useState(false);
 	const [isRefreshing, setIsRefreshing] = useState(false);
 	const imageInputRef = useRef<HTMLInputElement>(null);
+	const [modalDragging, setModalDragging] = useState(false);
+	const previewUrls = useMemo(() => manualImages.map((file) => URL.createObjectURL(file)), [manualImages]);
+
+	useEffect(() => {
+		return () => previewUrls.forEach((url) => URL.revokeObjectURL(url));
+	}, [previewUrls]);
 
 	const refreshPromptList = async (category = filterCategory) => {
 		if (!category) {
@@ -1424,266 +1431,150 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 				</>
 			)}
 
-			{/* Modal Form */}
-			{showAddModal && (
-				<div
-					style={{
-						position: "fixed",
-						top: 0,
-						left: 0,
-						right: 0,
-						bottom: 0,
-						background: "rgba(0, 0, 0, 0.6)",
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "center",
-						zIndex: 1002,
-						padding: "20px",
-					}}
-					onClick={() => setShowAddModal(false)}
-				>
-					<div
-						style={{
-							background: "#131720",
-							borderRadius: "14px",
-							border: "1px solid #2a3342",
-							padding: "24px",
-							maxWidth: "600px",
-							width: "100%",
-							maxHeight: "90vh",
-							overflow: "auto",
-							boxShadow: "0 20px 60px rgba(0, 0, 0, 0.24)",
-						}}
-						onClick={(e) => e.stopPropagation()}
-					>
-						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-							<h2 style={{ margin: 0, fontSize: "0.85rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "#f2f5f8" }}>Save prompt</h2>
-							<button
-								type="button"
-								onClick={() => setShowAddModal(false)}
-								style={{
-									background: "transparent",
-									border: "none",
-									color: "#8f9aaa",
-									fontSize: "24px",
-									cursor: "pointer",
-									padding: 0,
-									lineHeight: 1,
-								}}
-								aria-label="Close"
-							>
-								×
-							</button>
-						</div>
-
-						<form onSubmit={handleSavePrompt} onPaste={handlePaste}>
-							<label style={{ display: "block", margin: "0 0 7px", color: "#8f9aaa", fontSize: "0.85rem" }} htmlFor="modalImages">
-								Reference image(s)
-							</label>
-							<label
-								htmlFor="modalImageInput"
-								style={{
-									alignItems: "center",
-									background: "#191e29",
-									border: "1px dashed #435063",
-									borderRadius: "12px",
-									cursor: "pointer",
-									display: "flex",
-									justifyContent: "center",
-									minHeight: "80px",
-									padding: "12px",
-									textAlign: "center",
-									transition: "160ms ease",
-									marginBottom: "12px",
-								}}
-								onDragOver={(e) => {
-									e.preventDefault();
-									e.currentTarget.style.borderColor = "#78e6c0";
-									e.currentTarget.style.background = "#202a36";
-								}}
-								onDragLeave={(e) => {
-									e.currentTarget.style.borderColor = "#435063";
-									e.currentTarget.style.background = "#191e29";
-								}}
-								onDrop={(e) => {
-									e.preventDefault();
-									e.currentTarget.style.borderColor = "#435063";
-									e.currentTarget.style.background = "#191e29";
-									if (e.dataTransfer.files) {
-										setImageFiles(Array.from(e.dataTransfer.files));
-									}
-								}}
-							>
+			{/* Save Prompt Modal */}
+			{showAddModal &&
+				createPortal(
+					<div className="save-prompt-backdrop" onClick={() => setShowAddModal(false)}>
+						<div
+							className="save-prompt-modal"
+							role="dialog"
+							aria-modal="true"
+							aria-labelledby="savePromptTitle"
+							onClick={(e) => e.stopPropagation()}
+							onKeyDown={(e) => {
+								if (e.key === "Escape") setShowAddModal(false);
+							}}
+						>
+							<div className="save-prompt-head">
 								<div>
-									<strong style={{ display: "block", marginBottom: "4px", color: "#f2f5f8", fontSize: "0.9rem" }}>Upload reference images</strong>
-									<span style={{ color: "#8f9aaa", fontSize: "0.75rem" }}>Click to browse or paste from clipboard</span>
+									<h2 id="savePromptTitle" className="save-prompt-title">Save prompt</h2>
+									<p className="save-prompt-subtitle">Add reference images and a description, then save.</p>
+								</div>
+								<button type="button" className="save-prompt-close" onClick={() => setShowAddModal(false)} aria-label="Close">
+									×
+								</button>
+							</div>
+
+							<form className="save-prompt-form" onSubmit={handleSavePrompt} onPaste={handlePaste}>
+							<div className="save-prompt-section">
+								<span className="save-prompt-label">Reference images</span>
+								<label
+									htmlFor="modalImageInput"
+									className={`save-prompt-dropzone ${modalDragging ? "dragging" : ""}`}
+									onDragOver={(e) => {
+										e.preventDefault();
+										setModalDragging(true);
+									}}
+									onDragLeave={() => setModalDragging(false)}
+									onDrop={(e) => {
+										e.preventDefault();
+										setModalDragging(false);
+										if (e.dataTransfer.files) {
+											setImageFiles(Array.from(e.dataTransfer.files));
+										}
+									}}
+								>
+									<span className="save-prompt-dropzone-icon" aria-hidden="true">🖼</span>
+									<strong>Upload reference images</strong>
+									<span className="save-prompt-hint">Click to browse, drag and drop, or paste from clipboard</span>
 									<input
 										id="modalImageInput"
 										ref={imageInputRef}
+										className="save-prompt-file-input"
 										type="file"
 										accept="image/jpeg,image/png,image/webp"
 										multiple
 										onChange={handleImageInput}
-										style={{ height: 1, opacity: 0, position: "absolute", width: 1 }}
 									/>
-								</div>
-							</label>
-							{manualImages.length > 0 && (
-								<>
-									<div style={{ alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between", marginBottom: "12px" }}>
-										<span style={{ color: "#8f9aaa", fontSize: "0.8rem" }} aria-live="polite">
-											{manualImages.length} image{manualImages.length === 1 ? "" : "s"} selected
-										</span>
-										<button
-											type="button"
-											onClick={() => {
-												setManualImages([]);
-												if (imageInputRef.current) imageInputRef.current.value = "";
-											}}
-											title="Clear selected images"
-											aria-label="Clear selected images"
-											style={{
-												background: "#252d3a",
-												border: "1px solid #2a3342",
-												borderRadius: "6px",
-												cursor: "pointer",
-												color: "#f2f5f8",
-												fontFamily: "inherit",
-												fontSize: "14px",
-												width: "32px",
-												height: "32px",
-												display: "flex",
-												alignItems: "center",
-												justifyContent: "center",
-											}}
-										>
-											🗑
-										</button>
-									</div>
-									<div style={{ display: "grid", gap: "8px", gridTemplateColumns: "repeat(auto-fit, minmax(70px, 1fr))", marginBottom: "16px" }}>
-										{manualImages.map((file, idx) => (
-											<div key={idx} style={{ position: "relative" }}>
-												<img
-													src={URL.createObjectURL(file)}
-													alt={`Preview ${idx + 1}`}
-													style={{ width: "100%", height: "80px", borderRadius: "6px", objectFit: "cover", border: "1px solid #2a3342" }}
-												/>
-											</div>
-										))}
-									</div>
-								</>
-							)}
+								</label>
 
-							<label style={{ display: "block", margin: "16px 0 7px", color: "#8f9aaa", fontSize: "0.85rem" }} htmlFor="modalPrompt">
-								Description / prompt
-							</label>
-							<textarea
-								id="modalPrompt"
-								value={manualPrompt}
-								onChange={(e) => setManualPrompt(e.currentTarget.value)}
-								placeholder="Enter the image description or generation prompt..."
-								autoFocus
-								required
-								style={{
-									width: "100%",
-									minHeight: "150px",
-									padding: "10px 12px",
-									border: "1px solid #2a3342",
-									borderRadius: "8px",
-									background: "#191e29",
-									color: "#f2f5f8",
-									fontFamily: "inherit",
-									fontSize: "0.95rem",
-									marginBottom: "16px",
-									boxSizing: "border-box",
-									resize: "vertical",
-								}}
-							/>
+								{manualImages.length > 0 && (
+									<>
+										<div className="save-prompt-selected-row">
+											<span className="save-prompt-hint" aria-live="polite">
+												{manualImages.length} image{manualImages.length === 1 ? "" : "s"} selected
+											</span>
+											<button
+												type="button"
+												className="save-prompt-clear"
+												onClick={() => {
+													setManualImages([]);
+													if (imageInputRef.current) imageInputRef.current.value = "";
+												}}
+												title="Clear selected images"
+												aria-label="Clear selected images"
+											>
+												🗑
+											</button>
+										</div>
+										<div className="save-prompt-previews">
+											{previewUrls.map((url, idx) => (
+												<figure key={url} className="save-prompt-preview">
+													<img src={url} alt={`Preview ${idx + 1}`} />
+												</figure>
+											))}
+										</div>
+									</>
+								)}
+							</div>
 
-							<label style={{ display: "block", margin: "18px 0 7px", color: "#8f9aaa", fontSize: "0.85rem" }} htmlFor="modalCategory">
-								Category
-							</label>
-							<input
-								id="modalCategory"
-								type="text"
-								list="modalCategorySuggestions"
-								value={manualCategory}
-								onChange={(e) => setManualCategory(e.currentTarget.value)}
-								placeholder="Optional category"
-								style={{
-									width: "100%",
-									padding: "10px 12px",
-									border: "1px solid #2a3342",
-									borderRadius: "8px",
-									background: "#191e29",
-									color: "#f2f5f8",
-									fontFamily: "inherit",
-									fontSize: "0.95rem",
-									marginBottom: "20px",
-									boxSizing: "border-box",
-								}}
-							/>
-							<datalist id="modalCategorySuggestions">
-								{categorySuggestions.map((suggestion) => (
-									<option key={suggestion} value={suggestion} />
-								))}
-							</datalist>
+							<div className="save-prompt-section">
+								<label className="save-prompt-label" htmlFor="modalPrompt">
+									Description / prompt <span className="save-prompt-required">*</span>
+								</label>
+								<textarea
+									id="modalPrompt"
+									className="save-prompt-input save-prompt-textarea"
+									value={manualPrompt}
+									onChange={(e) => setManualPrompt(e.currentTarget.value)}
+									placeholder="Enter the image description or generation prompt..."
+									autoFocus
+									required
+								/>
+								<span className="save-prompt-count">{manualPrompt.length} characters</span>
+							</div>
+
+							<div className="save-prompt-section">
+								<label className="save-prompt-label" htmlFor="modalCategory">
+									Category
+								</label>
+								<input
+									id="modalCategory"
+									className="save-prompt-input"
+									type="text"
+									list="modalCategorySuggestions"
+									value={manualCategory}
+									onChange={(e) => setManualCategory(e.currentTarget.value)}
+									placeholder="Optional category"
+								/>
+								<datalist id="modalCategorySuggestions">
+									{categorySuggestions.map((suggestion) => (
+										<option key={suggestion} value={suggestion} />
+									))}
+								</datalist>
+							</div>
 
 
 
 
-							<div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-								<button
-									type="button"
-									onClick={() => setShowAddModal(false)}
-									title="Cancel"
-									aria-label="Cancel"
-									style={{
-										background: "#252d3a",
-										border: "1px solid #2a3342",
-										borderRadius: "7px",
-										cursor: "pointer",
-										font: "inherit",
-										fontWeight: "700",
-										width: "38px",
-										height: "38px",
-										display: "flex",
-										alignItems: "center",
-										justifyContent: "center",
-										color: "#f2f5f8",
-										fontSize: "20px",
-									}}
-								>
-									⊗
+							<div className="save-prompt-footer">
+								<button type="button" className="save-prompt-btn secondary" onClick={() => setShowAddModal(false)}>
+									Cancel
 								</button>
 								<button
 									type="submit"
+									className="save-prompt-btn primary"
 									disabled={savingPrompt || !manualPrompt.trim() || manualImages.length === 0}
 									title={savingPrompt ? "Saving..." : !manualPrompt.trim() ? "Enter a prompt" : manualImages.length === 0 ? "Add at least one image" : "Save prompt"}
-									aria-label={savingPrompt ? "Saving..." : !manualPrompt.trim() ? "Enter a prompt" : manualImages.length === 0 ? "Add at least one image" : "Save prompt"}
-									style={{
-										background: savingPrompt || !manualPrompt.trim() || manualImages.length === 0 ? "rgba(120, 230, 192, 0.45)" : "#78e6c0",
-										border: 0,
-										borderRadius: "7px",
-										cursor: "pointer",
-										font: "inherit",
-										fontWeight: "700",
-										width: "38px",
-										height: "38px",
-										display: "flex",
-										alignItems: "center",
-										justifyContent: "center",
-										color: "#082019",
-										fontSize: "20px",
-									}}
 								>
-									{savingPrompt ? "⏳" : "✓"}
+									{savingPrompt ? "Saving..." : "Save prompt"}
 								</button>
 							</div>
 						</form>
-					</div>
-				</div>
-			)}
+						</div>
+					</div>,
+					document.body,
+				)}
 		</div>
 	);
 }

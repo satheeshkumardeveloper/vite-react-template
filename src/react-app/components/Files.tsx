@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import JSZip from "jszip";
 import "../styles/Files.css";
 
@@ -76,13 +77,10 @@ const FILE_API_BASE = "/api/files";
 const THUMB_CONCURRENCY = 6;
 const FOLDER_PANEL_DEFAULT_HEIGHT = 220;
 const FOLDER_PANEL_MIN_HEIGHT = 120;
-const FOLDER_PANEL_MAX_HEIGHT = 900;
 const FOLDER_PANEL_STORAGE_KEY = "files.folderPanelHeight";
 
 function clampFolderPanelHeight(value: number) {
-	const viewportLimit = window.innerHeight - 120;
-	const upper = Math.max(FOLDER_PANEL_MIN_HEIGHT, Math.min(FOLDER_PANEL_MAX_HEIGHT, viewportLimit));
-	return Math.round(Math.min(upper, Math.max(FOLDER_PANEL_MIN_HEIGHT, value)));
+	return Math.round(Math.max(FOLDER_PANEL_MIN_HEIGHT, value));
 }
 
 function readStoredFolderPanelHeight() {
@@ -1092,7 +1090,6 @@ export function Files({ embedded }: FilesProps) {
 							aria-orientation="horizontal"
 							aria-label="Resize folder list"
 							aria-valuemin={FOLDER_PANEL_MIN_HEIGHT}
-							aria-valuemax={FOLDER_PANEL_MAX_HEIGHT}
 							aria-valuenow={folderPanelHeight}
 							title="Drag to resize. Double-click or press Home to reset."
 							onPointerDown={handleFolderResizeStart}
@@ -1258,6 +1255,7 @@ export function Files({ embedded }: FilesProps) {
 					<div id="status" className={statusKind === "error" ? "error" : statusKind === "ok" ? "ok" : ""}>{status || ""}</div>
 				</div>				
 
+				{createPortal(<>
 				<div className={`modal-backdrop ${showConfirm ? "" : "hidden"}`} role="dialog" aria-modal="true">
 					<div className="modal-box">
 						<h3 className="modal-title">Confirm Action</h3>
@@ -1279,6 +1277,7 @@ export function Files({ embedded }: FilesProps) {
 				<div className={`thumb-modal-backdrop ${thumbModalSrc ? "" : "hidden"}`} onClick={() => setThumbModalSrc(null)}>
 					<img className="thumb-modal-img" src={thumbModalSrc || ""} alt="Preview" />
 				</div>
+				</>, document.body)}
 			</div>
 		</div>
 	);
