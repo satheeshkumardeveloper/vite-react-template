@@ -343,8 +343,6 @@ textarea {
 	border: 1px solid var(--clipboard-line);
 	border-radius: 10px;
 	background: #0b1428;
-	max-height: 260px;
-	overflow-y: auto;
 	padding: 8px 10px;
 	min-width: 0;
 }
@@ -487,10 +485,6 @@ textarea:focus {
 		min-width: 0;
 	}
 
-	.sentence-list {
-		max-height: 220px;
-	}
-
 	.sentence-row {
 		flex-wrap: wrap;
 	}
@@ -559,7 +553,6 @@ textarea:focus {
 	}
 
 	.sentence-list {
-		max-height: 200px;
 		padding: 8px;
 	}
 
