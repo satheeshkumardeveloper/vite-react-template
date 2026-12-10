@@ -9,32 +9,60 @@ type PosePromptEntry = {
 	order: number;
 };
 
-const SAMPLE_DATA: PosePromptEntry[] = [
-	{
-		id: 1,
-		title: "Portrait Pose",
-		content: "Elegant standing pose, slight head tilt, soft smile, studio key light.",
-		updated_at: "2026-08-27T10:30:00Z",
-		order: 3,
-	},
-	{
-		id: 2,
-		title: "Action Pose",
-		content: "Dynamic running pose, low camera angle, motion blur in background.",
-		updated_at: "2026-08-27T09:15:00Z",
-		order: 2,
-	},
-	{
-		id: 3,
-		title: "Product Pose",
-		content: "Hands presenting product at chest height, neutral backdrop, crisp shadows.",
-		updated_at: "2026-08-27T08:45:00Z",
-		order: 1,
-	},
-];
+const JSON_SOURCE_URL = "/pose-prompt/entries.json";
+
+let localEntries: PosePromptEntry[] = [];
+let hasLoadedLocalEntries = false;
+
+const mapPosePromptEntries = (rawData: unknown): PosePromptEntry[] => {
+	if (!Array.isArray(rawData)) return [];
+
+	return rawData.map((item, index) => {
+		const record = typeof item === "object" && item !== null
+			? item as Record<string, unknown>
+			: {};
+
+		const id = Number(record.id);
+		const order = Number(record.order);
+		const titleValue = record.title;
+		const contentValue = record.content;
+		const updatedAtValue = record.updated_at;
+
+		return {
+			id: Number.isFinite(id) ? id : index + 1,
+			title: typeof titleValue === "string" ? titleValue : null,
+			content: typeof contentValue === "string" ? contentValue : null,
+			updated_at: typeof updatedAtValue === "string" ? updatedAtValue : new Date().toISOString(),
+			order: Number.isFinite(order) ? order : index + 1,
+		};
+	});
+};
+
+const loadLocalEntries = async () => {
+	if (hasLoadedLocalEntries) {
+		return localEntries;
+	}
+
+	const res = await fetch(JSON_SOURCE_URL, { cache: "no-store" });
+	const text = await res.text();
+
+	let jsonData: unknown;
+	try {
+		jsonData = JSON.parse(text);
+	} catch {
+		throw new Error(`Invalid JSON from local file: ${text.substring(0, 50)}`);
+	}
+
+	if (!res.ok) {
+		throw new Error(`${res.status} Error loading from local JSON`);
+	}
+
+	localEntries = mapPosePromptEntries(jsonData);
+	hasLoadedLocalEntries = true;
+	return localEntries;
+};
 
 const ENVIRONMENT = import.meta.env.VITE_ENVIRONMENT?.trim() || "production";
-const JSON_SOURCE_URL = "/pose-prompt/entries.json";
 const API_SOURCE_URL = "/api/pose-prompt";
 const isLocalMode = ENVIRONMENT === "local";
 const SYSTEM: 0 | 1 = isLocalMode ? 0 : 1;
@@ -55,6 +83,9 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 	const [draggedItem, setDraggedItem] = useState<number | null>(null);
 	const [showEditorFields, setShowEditorFields] = useState(true);
 	const [copiedSentenceMemory, setCopiedSentenceMemory] = useState<Record<string, number[]>>({});
+	const [splitSize, setSplitSize] = useState(1);
+	const [splitGroups, setSplitGroups] = useState<string[][]>([]);
+	const [copiedSplitGroups, setCopiedSplitGroups] = useState<number[]>([]);
 	const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
 	useEffect(() => {
@@ -71,6 +102,17 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 	useEffect(() => {
 		autoResizeContentTextarea();
 	}, [content, showEditorFields]);
+
+	useEffect(() => {
+		const handleResize = () => {
+			autoResizeContentTextarea();
+		};
+
+		window.addEventListener("resize", handleResize);
+		return () => {
+			window.removeEventListener("resize", handleResize);
+		};
+	}, []);
 
 	const formatDate = (value: string | null | undefined) => {
 		if (!value) return "Not saved";
@@ -90,21 +132,7 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 			let data: PosePromptEntry[];
 
 			if (SYSTEM === 0) {
-				const res = await fetch(JSON_SOURCE_URL, { cache: "no-store" });
-				const text = await res.text();
-
-				let jsonData;
-				try {
-					jsonData = JSON.parse(text);
-				} catch {
-					throw new Error(`Invalid JSON from local file: ${text.substring(0, 50)}`);
-				}
-
-				if (!res.ok) {
-					throw new Error(`${res.status} Error loading from local JSON`);
-				}
-
-				data = Array.isArray(jsonData) ? jsonData : [];
+				data = [...await loadLocalEntries()];
 			} else {
 				const res = await fetch(API_SOURCE_URL, { cache: "no-store" });
 				const text = await res.text();
@@ -151,6 +179,8 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 		setSelectedId(null);
 		setTitle("");
 		setContent("");
+		setSplitGroups([]);
+		setCopiedSplitGroups([]);
 		setUpdatedAt("Not saved");
 		setFormTitle("New Entry");
 	};
@@ -161,8 +191,9 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 			let data: PosePromptEntry;
 
 			if (SYSTEM === 0) {
-				const newId = Math.max(...SAMPLE_DATA.map((r) => r.id), 0) + 1;
-				const newOrder = Math.max(...SAMPLE_DATA.map((r) => r.order || 0), 0) + 1;
+				const source = await loadLocalEntries();
+				const newId = Math.max(...source.map((r) => r.id), 0) + 1;
+				const newOrder = Math.max(...source.map((r) => r.order || 0), 0) + 1;
 				data = {
 					id: newId,
 					title: title || null,
@@ -170,7 +201,7 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 					updated_at: new Date().toISOString(),
 					order: newOrder,
 				};
-				SAMPLE_DATA.push(data);
+				source.push(data);
 			} else {
 				const res = await fetch(API_SOURCE_URL, {
 					method: "POST",
@@ -205,7 +236,8 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 			let data: PosePromptEntry;
 
 			if (SYSTEM === 0) {
-				const entry = SAMPLE_DATA.find((r) => r.id === selectedId);
+				const source = await loadLocalEntries();
+				const entry = source.find((r) => r.id === selectedId);
 				if (!entry) throw new Error("Entry not found");
 				entry.title = title || null;
 				entry.content = content || null;
@@ -244,9 +276,10 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 		setStatusMessage("Deleting...", "");
 		try {
 			if (SYSTEM === 0) {
-				const index = SAMPLE_DATA.findIndex((r) => r.id === selectedId);
+				const source = await loadLocalEntries();
+				const index = source.findIndex((r) => r.id === selectedId);
 				if (index === -1) throw new Error("Entry not found");
-				SAMPLE_DATA.splice(index, 1);
+				source.splice(index, 1);
 			} else {
 				const res = await fetch(`${API_SOURCE_URL}/${selectedId}`, {
 					method: "DELETE",
@@ -290,6 +323,38 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 				};
 			});
 			setStatusMessage("Sentence copied.", "ok");
+		} catch {
+			setStatusMessage("Clipboard access is blocked by the browser.", "error");
+		}
+	};
+
+	const splitLinesList = () => {
+		const perGroup = Number.isFinite(splitSize) ? Math.max(1, Math.floor(splitSize)) : 1;
+		const points = parseCompletedSentences(content);
+
+		if (points.length === 0) {
+			setSplitGroups([]);
+			setCopiedSplitGroups([]);
+			setStatusMessage("No points found to split.", "error");
+			return;
+		}
+
+		const nextGroups: string[][] = [];
+		for (let index = 0; index < points.length; index += perGroup) {
+			nextGroups.push(points.slice(index, index + perGroup));
+		}
+
+		setSplitGroups(nextGroups);
+		setCopiedSplitGroups([]);
+		setStatusMessage(`Split lines list created (${nextGroups.length}).`, "ok");
+	};
+
+	const copySplitGroup = async (group: string[], groupIndex: number) => {
+		try {
+			const payload = group.map((line, index) => `${index + 1}. ${line}`).join("\n");
+			await navigator.clipboard.writeText(payload);
+			setCopiedSplitGroups((prev) => (prev.includes(groupIndex) ? prev : [...prev, groupIndex]));
+			setStatusMessage("Split block copied.", "ok");
 		} catch {
 			setStatusMessage("Clipboard access is blocked by the browser.", "error");
 		}
@@ -385,7 +450,8 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 		for (const update of updates) {
 			try {
 				if (SYSTEM === 0) {
-					const entry = SAMPLE_DATA.find((r) => r.id === update.id);
+					const source = await loadLocalEntries();
+					const entry = source.find((r) => r.id === update.id);
 					if (entry) {
 						entry.order = update.order;
 					}
@@ -488,29 +554,78 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 
 							{showEditorFields ? (
 								<>
-									<div className="form-group">
-										<label htmlFor="pose-prompt-title">Title</label>
-										<input
-											id="pose-prompt-title"
-											type="text"
-											placeholder="Optional title"
-											value={title}
-											onChange={(e) => setTitle(e.target.value)}
-										/>
-									</div>
+									<div className="editor-fields">
+										<div className="form-group">
+											<label htmlFor="pose-prompt-title">Title</label>
+											<input
+												id="pose-prompt-title"
+												type="text"
+												placeholder="Optional title"
+												value={title}
+												onChange={(e) => setTitle(e.target.value)}
+											/>
+										</div>
 
-									<div className="form-group">
-										<label htmlFor="pose-prompt-content">Content</label>
-										<textarea
-											id="pose-prompt-content"
-											ref={contentTextareaRef}
-											placeholder="Paste or write content here..."
-											value={content}
-											onChange={(e) => setContent(e.target.value)}
-											onInput={autoResizeContentTextarea}
-										/>
+										<div className="form-group form-group-content">
+											<label htmlFor="pose-prompt-content">Content</label>
+											<textarea
+												id="pose-prompt-content"
+												ref={contentTextareaRef}
+												placeholder="Paste or write content here..."
+												value={content}
+												onChange={(e) => {
+													setContent(e.target.value);
+													setSplitGroups([]);
+													setCopiedSplitGroups([]);
+												}}
+												onInput={autoResizeContentTextarea}
+											/>
+										</div>
+
+										<div className="split-tools">
+											<input
+												type="number"
+												min={1}
+												step={1}
+												className="split-input"
+												value={splitSize}
+												onChange={(e) => setSplitSize(Number(e.target.value) || 1)}
+												aria-label="Rows per split block"
+											/>
+											<button
+												type="button"
+												className="btn secondary split-btn"
+												onClick={splitLinesList}
+											>
+												Split Lines List
+											</button>
+										</div>
 									</div>
 								</>
+							) : null}
+
+							{splitGroups.length > 0 ? (
+								<div className="sentence-list" aria-label="Split lines list">
+									{splitGroups.map((group, groupIndex) => (
+										<div key={`split-group-${groupIndex}`} className={`sentence-item ${copiedSplitGroups.includes(groupIndex) ? "copied" : ""}`}>
+											<div className="split-group-lines">
+												{group.map((line, lineIndex) => (
+													<div key={`split-line-${groupIndex}-${lineIndex}`} className="sentence-text">
+														{`${lineIndex + 1}. ${line}`}
+													</div>
+												))}
+											</div>
+											<button
+												type="button"
+												className="btn secondary split-group-copy-btn"
+												onClick={() => copySplitGroup(group, groupIndex)}
+											>
+												Copy List
+											</button>
+											<hr className="sentence-divider" />
+										</div>
+									))}
+								</div>
 							) : null}
 
 							{completedSentences.length > 0 ? (

@@ -2,7 +2,7 @@
   {
     "id": 1,
     "title": "Portrait Pose",
-    "content": "Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.Elegant standing pose, slight head tilt, soft smile, studio key light. <br> Elegant standing pose, slight head tilt, soft smile, studio key light. Elegant standing pose, slight head tilt, soft smile, studio key light.",
+    "content": "Elegant standing pose, slight head tilt, soft smile, studio key light.",
     "updated_at": "2026-08-27T10:30:00Z",
     "order": 3
   },
@@ -19,5 +19,145 @@
     "content": "Hands presenting product at chest height, neutral backdrop, crisp shadows.",
     "updated_at": "2026-08-27T08:45:00Z",
     "order": 1
+  },
+  {
+    "id": 4,
+    "title": "Sitting Editorial",
+    "content": "Seated pose on stool, one leg extended, dramatic side light, fashion editorial framing.",
+    "updated_at": "2026-08-27T08:30:00Z",
+    "order": 4
+  },
+  {
+    "id": 5,
+    "title": "Overhead Flat Lay",
+    "content": "Model lying on textured floor, arms relaxed, overhead camera, soft diffused light.",
+    "updated_at": "2026-08-27T08:20:00Z",
+    "order": 5
+  },
+  {
+    "id": 6,
+    "title": "Walking Street",
+    "content": "Natural walking stride, candid expression, urban street background, golden hour sun.",
+    "updated_at": "2026-08-27T08:10:00Z",
+    "order": 6
+  },
+  {
+    "id": 7,
+    "title": "Power Stance",
+    "content": "Feet shoulder-width apart, hands on hips, direct eye contact, hard rim lighting.",
+    "updated_at": "2026-08-27T08:00:00Z",
+    "order": 7
+  },
+  {
+    "id": 8,
+    "title": "Leaning Wall",
+    "content": "Back against wall, one knee bent, relaxed hands, moody indoor ambient light.",
+    "updated_at": "2026-08-27T07:50:00Z",
+    "order": 8
+  },
+  {
+    "id": 9,
+    "title": "Close-Up Beauty",
+    "content": "Tight headshot, chin slightly down, glossy skin highlight, clean seamless backdrop.",
+    "updated_at": "2026-08-27T07:40:00Z",
+    "order": 9
+  },
+  {
+    "id": 10,
+    "title": "Dance Motion",
+    "content": "Mid-spin dance pose, flowing fabric, shutter drag effect, spotlight from above.",
+    "updated_at": "2026-08-27T07:30:00Z",
+    "order": 10
+  },
+  {
+    "id": 11,
+    "title": "Crouch Perspective",
+    "content": "Low crouch with elbows on knees, wide-angle lens, gritty concrete background.",
+    "updated_at": "2026-08-27T07:20:00Z",
+    "order": 11
+  },
+  {
+    "id": 12,
+    "title": "Backlit Silhouette",
+    "content": "Subject facing sunset, profile silhouette, strong backlight, minimal foreground detail.",
+    "updated_at": "2026-08-27T07:10:00Z",
+    "order": 12
+  },
+  {
+    "id": 13,
+    "title": "Cafe Lifestyle",
+    "content": "Casual seated pose with coffee cup, window light, warm tones, candid lifestyle mood.",
+    "updated_at": "2026-08-27T07:00:00Z",
+    "order": 13
+  },
+  {
+    "id": 14,
+    "title": "Fitness Flex",
+    "content": "Athletic standing pose, arm flex emphasis, high-contrast gym lighting, energetic expression.",
+    "updated_at": "2026-08-27T06:50:00Z",
+    "order": 14
+  },
+  {
+    "id": 15,
+    "title": "Couple Interaction",
+    "content": "Two-person candid laugh, slight turn toward each other, soft outdoor overcast light.",
+    "updated_at": "2026-08-27T06:40:00Z",
+    "order": 15
+  },
+  {
+    "id": 16,
+    "title": "Reading Corner",
+    "content": "Seated with open book, crossed legs, cozy interior setting, directional lamp glow.",
+    "updated_at": "2026-08-27T06:30:00Z",
+    "order": 16
+  },
+  {
+    "id": 17,
+    "title": "Hero Product Hold",
+    "content": "Model holding product near face, centered composition, commercial three-point lighting.",
+    "updated_at": "2026-08-27T06:20:00Z",
+    "order": 17
+  },
+  {
+    "id": 18,
+    "title": "Window Profile",
+    "content": "Side profile by window, thoughtful gaze outward, natural side light, muted background.",
+    "updated_at": "2026-08-27T06:10:00Z",
+    "order": 18
+  },
+  {
+    "id": 19,
+    "title": "Jump Freeze",
+    "content": "Airborne jump captured at apex, clean sky background, high shutter, athletic energy.",
+    "updated_at": "2026-08-27T06:00:00Z",
+    "order": 19
+  },
+  {
+    "id": 20,
+    "title": "Hands Detail",
+    "content": "Macro-focused hand pose with rings, soft gradient backdrop, shallow depth of field.",
+    "updated_at": "2026-08-27T05:50:00Z",
+    "order": 20
+  },
+  {
+    "id": 21,
+    "title": "Confident Seated",
+    "content": "Chair pose with elbows on armrests, slight forward lean, cinematic key and fill setup.",
+    "updated_at": "2026-08-27T05:40:00Z",
+    "order": 21
+  },
+  {
+    "id": 22,
+    "title": "Outdoor Bench",
+    "content": "Relaxed seated pose on park bench, hands clasped, soft afternoon natural light.",
+    "updated_at": "2026-08-27T05:30:00Z",
+    "order": 22
+  },
+  {
+    "id": 23,
+    "title": "Studio Turnaround",
+    "content": "Three-quarter body turn, over-shoulder look, neutral gray backdrop, balanced studio lighting.",
+    "updated_at": "2026-08-27T05:20:00Z",
+    "order": 23
   }
 ]
