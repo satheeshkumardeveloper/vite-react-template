@@ -7,6 +7,7 @@ type PosePromptEntry = {
 	content: string | null;
 	updated_at: string;
 	order: number;
+	pinned: boolean;
 };
 
 const JSON_SOURCE_URL = "/pose-prompt/entries.json";
@@ -34,9 +35,16 @@ const mapPosePromptEntries = (rawData: unknown): PosePromptEntry[] => {
 			content: typeof contentValue === "string" ? contentValue : null,
 			updated_at: typeof updatedAtValue === "string" ? updatedAtValue : new Date().toISOString(),
 			order: Number.isFinite(order) ? order : index + 1,
+			pinned: Number(record.pinned) === 1,
 		};
 	});
 };
+
+const sortPoseEntries = (list: PosePromptEntry[]) =>
+	[...list].sort(
+		(a, b) =>
+			(b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.order - a.order || b.id - a.id,
+	);
 
 const loadLocalEntries = async () => {
 	if (hasLoadedLocalEntries) {
@@ -148,6 +156,7 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 				data = Array.isArray(jsonData) ? jsonData : [];
 			}
 
+			data = sortPoseEntries(data);
 			setRows(data);
 
 			if (data.length && selectedId === null) {
@@ -168,6 +177,10 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 	const selectRowById = (id: number) => {
 		const row = rows.find((r) => r.id === id);
 		if (!row) return;
+		if (row.id !== selectedId) {
+			setSplitGroups([]);
+			setCopiedSplitGroups([]);
+		}
 		setSelectedId(row.id);
 		setTitle(row.title || "");
 		setContent(row.content || "");
@@ -200,6 +213,7 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 					content: content || null,
 					updated_at: new Date().toISOString(),
 					order: newOrder,
+					pinned: false,
 				};
 				source.push(data);
 			} else {
@@ -291,6 +305,38 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 			clearForm();
 			await fetchList();
 			setStatusMessage("Deleted successfully.", "ok");
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			setStatusMessage(message, "error");
+		}
+	};
+
+	const togglePin = async (row: PosePromptEntry) => {
+		const nextPinned = !row.pinned;
+		try {
+			if (SYSTEM === 0) {
+				const source = await loadLocalEntries();
+				const entry = source.find((r) => r.id === row.id);
+				if (!entry) throw new Error("Entry not found");
+				entry.pinned = nextPinned;
+			} else {
+				const res = await fetch(`${API_SOURCE_URL}/${row.id}`, {
+					method: "PUT",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({
+						title: row.title,
+						content: row.content,
+						pinned: nextPinned,
+					}),
+				});
+				const jsonData = await res.json();
+				if (!res.ok) throw new Error(jsonData.error || "Failed to update pin");
+			}
+
+			setRows((prev) =>
+				sortPoseEntries(prev.map((r) => (r.id === row.id ? { ...r, pinned: nextPinned } : r))),
+			);
+			setStatusMessage(nextPinned ? "Pinned." : "Unpinned.", "ok");
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
@@ -431,11 +477,18 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 		const targetIndex = rows.findIndex((r) => r.id === targetId);
 
 		if (draggedIndex !== -1 && targetIndex !== -1) {
+			if (rows[draggedIndex].pinned !== rows[targetIndex].pinned) {
+				setStatusMessage("Drag within pinned or unpinned entries only.", "error");
+				setDraggedItem(null);
+				return;
+			}
+
 			const newRows = [...rows];
 			const [removed] = newRows.splice(draggedIndex, 1);
 			newRows.splice(targetIndex, 0, removed);
-			setRows(newRows);
-			updateRowOrders(newRows);
+			const reordered = newRows.map((row, index) => ({ ...row, order: newRows.length - index }));
+			setRows(reordered);
+			updateRowOrders(reordered);
 		}
 
 		setDraggedItem(null);
@@ -504,18 +557,35 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 								<div className="empty-state">No pose prompt entries yet.</div>
 							) : (
 								rows.map((row) => (
-									<button
+									<div
 										key={row.id}
-										type="button"
-										className={`item ${selectedId === row.id ? "active" : ""} ${draggedItem === row.id ? "dragging" : ""}`}
+										role="button"
+										tabIndex={0}
+										className={`item ${row.pinned ? "pinned" : ""} ${selectedId === row.id ? "active" : ""} ${draggedItem === row.id ? "dragging" : ""}`}
 										draggable
 										onDragStart={() => handleDragStart(row.id)}
 										onDragOver={handleDragOver}
 										onDrop={() => handleDrop(row.id)}
 										onClick={() => selectRowById(row.id)}
+										onKeyDown={(e) => {
+											if (e.key === "Enter") selectRowById(row.id);
+										}}
 									>
 										<div className="item-title">{row.title || "(untitled)"}</div>
-									</button>
+										<button
+											type="button"
+											className={`item-pin-btn ${row.pinned ? "pinned" : ""}`}
+											title={row.pinned ? "Unpin" : "Pin"}
+											aria-label={row.pinned ? "Unpin entry" : "Pin entry"}
+											aria-pressed={row.pinned}
+											onClick={(e) => {
+												e.stopPropagation();
+												togglePin(row);
+											}}
+										>
+											{row.pinned ? "\u2605" : "\u2606"}
+										</button>
+									</div>
 								))
 							)}
 						</div>

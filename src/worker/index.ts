@@ -785,7 +785,7 @@ app.get("/api/pose-prompt", async (c) => {
 
 		const { results } = await db
 			.prepare(
-				'SELECT id, title, content, updated_at, "order" FROM pose_prompt ORDER BY "order" DESC, id DESC',
+				'SELECT id, title, content, updated_at, "order", pinned FROM pose_prompt ORDER BY pinned DESC, "order" DESC, id DESC',
 			)
 			.all();
 
@@ -815,7 +815,7 @@ app.post("/api/pose-prompt", async (c) => {
 
 		const created = await db
 			.prepare(
-				'INSERT INTO pose_prompt (title, content, updated_at, "order") VALUES (?, ?, CURRENT_TIMESTAMP, ?) RETURNING id, title, content, updated_at, "order"',
+				'INSERT INTO pose_prompt (title, content, updated_at, "order") VALUES (?, ?, CURRENT_TIMESTAMP, ?) RETURNING id, title, content, updated_at, "order", pinned',
 			)
 			.bind(title, content, newOrder)
 			.first();
@@ -846,22 +846,14 @@ app.put("/api/pose-prompt/:id", async (c) => {
 			return c.json({ error: "Pose prompt entry not found" }, 404);
 		}
 
-		let updated;
-		if (order !== null) {
-			updated = await db
-				.prepare(
-					'UPDATE pose_prompt SET title = ?, content = ?, updated_at = CURRENT_TIMESTAMP, "order" = ? WHERE id = ? RETURNING id, title, content, updated_at, "order"',
-				)
-				.bind(title, content, order, id)
-				.first();
-		} else {
-			updated = await db
-				.prepare(
-					'UPDATE pose_prompt SET title = ?, content = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, title, content, updated_at, "order"',
-				)
-				.bind(title, content, id)
-				.first();
-		}
+		const pinned = body?.pinned !== undefined ? (body.pinned ? 1 : 0) : null;
+
+		const updated = await db
+			.prepare(
+				'UPDATE pose_prompt SET title = ?, content = ?, updated_at = CURRENT_TIMESTAMP, "order" = COALESCE(?, "order"), pinned = COALESCE(?, pinned) WHERE id = ? RETURNING id, title, content, updated_at, "order", pinned',
+			)
+			.bind(title, content, order, pinned, id)
+			.first();
 
 		return c.json(updated);
 	} catch (error) {
