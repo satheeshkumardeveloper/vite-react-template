@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "../styles/PromptEditor.css";
 
 type PromptEditorProps = {
@@ -129,6 +129,8 @@ export function PromptEditor({ embedded, filterControlMode = "select" }: PromptE
 	const [selectedPosePrompt, setSelectedPosePrompt] = useState("");
 	const [additionalText, setAdditionalText] = useState("");
 	const [mergedPrompts, setMergedPrompts] = useState<string[]>([]);
+	const [splitGroupCountInput, setSplitGroupCountInput] = useState("");
+	const [splitRowCountInput, setSplitRowCountInput] = useState("");
 	const [status, setStatus] = useState("");
 	const [localHistoryRows, setLocalHistoryRows] = useState<LocalPromptRow[]>([]);
 	const [localPoseRows, setLocalPoseRows] = useState<LocalPromptRow[]>([]);
@@ -137,6 +139,8 @@ export function PromptEditor({ embedded, filterControlMode = "select" }: PromptE
 	const [lastHistoryCheckedIndex, setLastHistoryCheckedIndex] = useState<number | null>(null);
 	const [lastPoseCheckedIndex, setLastPoseCheckedIndex] = useState<number | null>(null);
 	const [copiedMergedIndexes, setCopiedMergedIndexes] = useState<Set<number>>(new Set());
+	const [copiedSplitIndexes, setCopiedSplitIndexes] = useState<Set<number>>(new Set());
+	const splitVersion = useRef(0);
 	const [lastCopiedMergedIndex, setLastCopiedMergedIndex] = useState<number | null>(null);
 	const [undoClipboardText, setUndoClipboardText] = useState<string | null>(null);
 	const [dynamicPromptColumnCount, setDynamicPromptColumnCount] = useState(3);
@@ -150,6 +154,24 @@ export function PromptEditor({ embedded, filterControlMode = "select" }: PromptE
 	const dynamicPromptIndexes = Array.from({ length: dynamicPromptColumnCount }, (_, index) => index);
 	const fallbackDynamicRowCount = Math.max(historyPromptList.length, posePromptList.length, 1);
 	const dynamicRowCount = Math.max(generatedDynamicRowCount || fallbackDynamicRowCount, 1);
+	const splitGroupCount = /^\d+$/.test(splitGroupCountInput) ? Number(splitGroupCountInput) : 0;
+	const validSplitGroupCount = Number.isSafeInteger(splitGroupCount)
+		&& splitGroupCount >= 1
+		&& splitGroupCount <= mergedPrompts.length;
+	const splitRowCount = /^\d+$/.test(splitRowCountInput) ? Number(splitRowCountInput) : 0;
+	const validSplitRowCount = Number.isSafeInteger(splitRowCount) && splitRowCount >= 1;
+	let splitOffset = 0;
+	const splitGroups = mergedPrompts.length > 0 && (validSplitGroupCount || validSplitRowCount)
+		? Array.from({ length: validSplitRowCount ? Math.ceil(mergedPrompts.length / splitRowCount) : splitGroupCount }, (_, index) => {
+			const groupSize = validSplitRowCount
+				? splitRowCount
+				: Math.floor(mergedPrompts.length / splitGroupCount)
+					+ (index < mergedPrompts.length % splitGroupCount ? 1 : 0);
+			const group = mergedPrompts.slice(splitOffset, splitOffset + groupSize);
+			splitOffset += groupSize;
+			return group;
+		})
+		: [];
 
 	const summaryRowCount = Math.max(historyPromptList.length, posePromptList.length);
 	const summaryRows = Array.from({ length: summaryRowCount }, (_, index) => {
@@ -651,6 +673,8 @@ export function PromptEditor({ embedded, filterControlMode = "select" }: PromptE
 				return;
 			}
 
+			splitVersion.current += 1;
+			setCopiedSplitIndexes(new Set());
 			setMergedPrompts(mergedRows);
 			setStatus("");
 			return;
@@ -674,6 +698,8 @@ export function PromptEditor({ embedded, filterControlMode = "select" }: PromptE
 			return;
 		}
 
+		splitVersion.current += 1;
+		setCopiedSplitIndexes(new Set());
 		setMergedPrompts(mergedRows);
 		setStatus("");
 	};
@@ -688,6 +714,22 @@ export function PromptEditor({ embedded, filterControlMode = "select" }: PromptE
 			const clipboardText = formatMergedPromptsForClipboard(mergedPrompts);
 			await navigator.clipboard.writeText(clipboardText);
 			setStatus("Merged content copied.");
+		} catch {
+			setStatus("Clipboard access is blocked by the browser.");
+		}
+	};
+
+	const handleCopySplit = async (value: string, index: number) => {
+		const version = splitVersion.current;
+		try {
+			await navigator.clipboard.writeText(value);
+			if (version !== splitVersion.current) return;
+			setCopiedSplitIndexes((previous) => {
+				const indexes = new Set(previous);
+				indexes.add(index);
+				return indexes;
+			});
+			setStatus(`Group ${index + 1} copied.`);
 		} catch {
 			setStatus("Clipboard access is blocked by the browser.");
 		}
@@ -1084,40 +1126,43 @@ export function PromptEditor({ embedded, filterControlMode = "select" }: PromptE
 
 			{status ? <div className="prompt-editor-status">{status}</div> : null}
 
-			<div className="prompt-editor-result-list" role="listbox" aria-label="Merged prompts">
-				{mergedPrompts.length === 0 ? (
-					<div className="prompt-editor-empty">Prompt1 + Prompt2 + additional text</div>
-				) : (
-					mergedPrompts.map((result, index) => (
-						<div
-							key={`${result}-${index}`}
-							className={copiedMergedIndexes.has(index) ? "prompt-editor-result-item prompt-editor-result-item--copied" : "prompt-editor-result-item"}
-						>
-							<span className="prompt-editor-result-text" title={result}>{result}</span>
-							<div className="prompt-editor-result-actions">
-								<button
-									type="button"
-									className="prompt-editor-icon-button"
-									onClick={() => handleCopyMergedItem(result, index)}
-									aria-label={`Copy merged row ${index + 1}`}
-									title="Copy"
-								>
-									⎘
-								</button>
-								{copiedMergedIndexes.has(index) ? (
+			<details className="prompt-editor-merged-details">
+				<summary>Merged content ({mergedPrompts.length})</summary>
+				<div className="prompt-editor-result-list" role="listbox" aria-label="Merged prompts">
+					{mergedPrompts.length === 0 ? (
+						<div className="prompt-editor-empty">Prompt1 + Prompt2 + additional text</div>
+					) : (
+						mergedPrompts.map((result, index) => (
+							<div
+								key={`${result}-${index}`}
+								className={copiedMergedIndexes.has(index) ? "prompt-editor-result-item prompt-editor-result-item--copied" : "prompt-editor-result-item"}
+							>
+								<span className="prompt-editor-result-text" title={result}>{result}</span>
+								<div className="prompt-editor-result-actions">
 									<button
 										type="button"
-										className="prompt-editor-undo-button"
-										onClick={() => handleUndoCopy(index)}
+										className="prompt-editor-icon-button"
+										onClick={() => handleCopyMergedItem(result, index)}
+										aria-label={`Copy merged row ${index + 1}`}
+										title="Copy"
 									>
-										Undo
+										⎘
 									</button>
-								) : null}
+									{copiedMergedIndexes.has(index) ? (
+										<button
+											type="button"
+											className="prompt-editor-undo-button"
+											onClick={() => handleUndoCopy(index)}
+										>
+											Undo
+										</button>
+									) : null}
+								</div>
 							</div>
-						</div>
-					))
-				)}
-			</div>
+						))
+					)}
+				</div>
+			</details>
 
 			<div className="prompt-editor-copy-row">
 				<button
@@ -1128,6 +1173,94 @@ export function PromptEditor({ embedded, filterControlMode = "select" }: PromptE
 				>
 					Copy Merged
 				</button>
+			</div>
+
+			<div className="prompt-editor-split">
+				<div className="prompt-editor-split-controls">
+					<div className="prompt-editor-dynamic-count-group">
+						<label htmlFor="prompt-editor-split-count">Number of groups</label>
+						<input
+							id="prompt-editor-split-count"
+							type="number"
+							min="1"
+							max={mergedPrompts.length || undefined}
+							step="1"
+							value={splitGroupCountInput}
+							onChange={(event) => {
+								splitVersion.current += 1;
+								setSplitGroupCountInput(event.target.value);
+								setSplitRowCountInput("");
+								setCopiedSplitIndexes(new Set());
+							}}
+							disabled={mergedPrompts.length === 0}
+							aria-describedby="prompt-editor-split-help"
+						/>
+					</div>
+					<div className="prompt-editor-dynamic-count-group">
+						<label htmlFor="prompt-editor-split-rows">Rows per group</label>
+						<input
+							id="prompt-editor-split-rows"
+							type="number"
+							min="1"
+							step="1"
+							value={splitRowCountInput}
+							onChange={(event) => {
+								splitVersion.current += 1;
+								setSplitRowCountInput(event.target.value);
+								setSplitGroupCountInput("");
+								setCopiedSplitIndexes(new Set());
+							}}
+							disabled={mergedPrompts.length === 0}
+							aria-describedby="prompt-editor-split-help"
+						/>
+					</div>
+				</div>
+				<div id="prompt-editor-split-help" className="prompt-editor-split-help">
+					{splitGroupCountInput && !validSplitGroupCount && mergedPrompts.length > 0
+						? `Enter a whole number between 1 and ${mergedPrompts.length}.`
+						: splitRowCountInput && !validSplitRowCount
+							? "Enter a positive whole number of rows per group."
+							: "Choose either the number of groups or the number of rows per group."}
+				</div>
+				{splitGroups.map((group, index) => {
+					const copied = copiedSplitIndexes.has(index);
+					const groupText = group.join("\n");
+					return (
+						<div className="prompt-editor-split-group" key={index}>
+							<label htmlFor={`prompt-editor-split-output-${index}`}>Group {index + 1}{copied ? " (Copied)" : ""}</label>
+							<textarea
+								id={`prompt-editor-split-output-${index}`}
+								className={copied ? "prompt-editor-split-output--copied" : undefined}
+								value={groupText}
+								readOnly
+								rows={4}
+							/>
+							<div className="prompt-editor-copy-row prompt-editor-split-copy-row">
+								<span>{group.length} {group.length === 1 ? "prompt" : "prompts"}</span>
+								<button
+									type="button"
+									className="prompt-editor-copy-button"
+									onClick={() => {
+										if (copied) {
+											setCopiedSplitIndexes((previous) => {
+												const indexes = new Set(previous);
+												indexes.delete(index);
+												return indexes;
+											});
+											setStatus(`Group ${index + 1} ready to copy again.`);
+										} else {
+											void handleCopySplit(groupText, index);
+										}
+									}}
+									aria-label={copied ? `Reset copied state for group ${index + 1}` : `Copy group ${index + 1}`}
+									title={copied ? "Click to reset copied state" : "Copy"}
+								>
+									{copied ? "Copied" : "Copy"}
+								</button>
+							</div>
+						</div>
+					);
+				})}
 			</div>
 		</div>
 	);

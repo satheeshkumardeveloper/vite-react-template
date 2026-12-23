@@ -436,6 +436,17 @@
 	overflow-y: visible;
 }
 
+.prompt-editor-merged-details summary {
+	cursor: pointer;
+	color: #bfcef0;
+	font-size: 12px;
+	font-weight: 700;
+}
+
+.prompt-editor-merged-details[open] summary {
+	margin-bottom: 10px;
+}
+
 .prompt-editor-empty {
 	color: #c8d5ec;
 	background: #1a2438;
@@ -451,6 +462,52 @@
 .prompt-editor-copy-row {
 	display: flex;
 	justify-content: center;
+}
+
+.prompt-editor-split,
+.prompt-editor-split-group {
+	display: grid;
+	gap: 8px;
+}
+
+.prompt-editor-split-controls {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+.prompt-editor-split label,
+.prompt-editor-split-help {
+	font-size: 11px;
+	font-weight: 600;
+	color: #bfcef0;
+}
+
+.prompt-editor-split textarea {
+	width: 100%;
+	box-sizing: border-box;
+	resize: vertical;
+	border: 1px solid #30415f;
+	border-radius: 8px;
+	background: #0a1324;
+	color: #e5edf8;
+	padding: 10px;
+	font: inherit;
+	font-size: 12px;
+}
+
+.prompt-editor-split textarea.prompt-editor-split-output--copied {
+	text-decoration: line-through;
+	text-decoration-color: #fca5a5;
+	background: rgba(252, 165, 165, 0.14);
+}
+
+.prompt-editor-split-copy-row {
+	align-items: center;
+	gap: 10px;
+	color: #bfcef0;
+	font-size: 11px;
+	font-weight: 600;
 }
 
 .prompt-editor-copy-button {
