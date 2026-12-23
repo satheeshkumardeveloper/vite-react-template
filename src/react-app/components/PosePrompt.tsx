@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getLocalEntries, invalidateEntryCache, publishEntryCache, type EntryCache } from "./entryCache";
 import "../styles/Clipboard.css";
 
 type PosePromptEntry = {
@@ -12,8 +13,7 @@ type PosePromptEntry = {
 
 const JSON_SOURCE_URL = "/pose-prompt/entries.json";
 
-let localEntries: PosePromptEntry[] = [];
-let hasLoadedLocalEntries = false;
+export type PosePromptCache = EntryCache<PosePromptEntry>;
 
 const mapPosePromptEntries = (rawData: unknown): PosePromptEntry[] => {
 	if (!Array.isArray(rawData)) return [];
@@ -46,11 +46,7 @@ const sortPoseEntries = (list: PosePromptEntry[]) =>
 			(b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.order - a.order || b.id - a.id,
 	);
 
-const loadLocalEntries = async () => {
-	if (hasLoadedLocalEntries) {
-		return localEntries;
-	}
-
+const loadLocalEntries = (cache: PosePromptCache) => getLocalEntries(cache, async () => {
 	const res = await fetch(JSON_SOURCE_URL, { cache: "no-store" });
 	const text = await res.text();
 
@@ -65,10 +61,8 @@ const loadLocalEntries = async () => {
 		throw new Error(`${res.status} Error loading from local JSON`);
 	}
 
-	localEntries = mapPosePromptEntries(jsonData);
-	hasLoadedLocalEntries = true;
-	return localEntries;
-};
+	return mapPosePromptEntries(jsonData);
+});
 
 const ENVIRONMENT = import.meta.env.VITE_ENVIRONMENT?.trim() || "production";
 const API_SOURCE_URL = "/api/pose-prompt";
@@ -77,10 +71,11 @@ const SYSTEM: 0 | 1 = isLocalMode ? 0 : 1;
 
 type PosePromptProps = {
 	embedded?: boolean;
+	cache: PosePromptCache;
 };
 
-export function PosePrompt({ embedded }: PosePromptProps) {
-	const [rows, setRows] = useState<PosePromptEntry[]>([]);
+export function PosePrompt({ embedded, cache }: PosePromptProps) {
+	const [rows, setRows] = useState<PosePromptEntry[]>(() => cache.entries ?? []);
 	const [selectedId, setSelectedId] = useState<number | null>(null);
 	const [title, setTitle] = useState("");
 	const [content, setContent] = useState("");
@@ -95,9 +90,29 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 	const [splitGroups, setSplitGroups] = useState<string[][]>([]);
 	const [copiedSplitGroups, setCopiedSplitGroups] = useState<number[]>([]);
 	const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+	const selectedIdRef = useRef<number | null>(null);
+	const listRequestRef = useRef(0);
+	const formDirtyRef = useRef(false);
 
 	useEffect(() => {
+		const syncEntries = (data: PosePromptEntry[]) => {
+			setRows(data);
+			const id = selectedIdRef.current;
+			if (id === null) return;
+			if (!data.some((row) => row.id === id)) {
+				if (formDirtyRef.current) setStatusMessage("The selected entry was removed; copy your unsaved edits.", "error");
+				else clearForm();
+			} else if (!formDirtyRef.current) {
+				selectRowById(id, data);
+			}
+		};
+		cache.listeners.add(syncEntries);
 		fetchList();
+		return () => {
+			cache.listeners.delete(syncEntries);
+			listRequestRef.current += 1;
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
 	const autoResizeContentTextarea = () => {
@@ -134,53 +149,58 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 		setStatusKind(kind);
 	};
 
-	const fetchList = async () => {
+	const fetchList = async (options: { force?: boolean; selectId?: number | null; preserveForm?: boolean } = {}) => {
+		const request = ++listRequestRef.current;
+		const version = cache.version;
 		setStatusMessage("Loading...", "");
 		try {
-			let data: PosePromptEntry[];
-
-			if (SYSTEM === 0) {
-				data = [...await loadLocalEntries()];
-			} else {
-				const res = await fetch(API_SOURCE_URL, { cache: "no-store" });
-				const text = await res.text();
-
-				let jsonData;
-				try {
-					jsonData = JSON.parse(text);
-				} catch {
-					throw new Error(`Invalid JSON from API: ${text.substring(0, 50)}`);
+			let data = options.force ? null : cache.entries;
+			if (data === null) {
+				if (SYSTEM === 0) {
+					data = [...await loadLocalEntries(cache)];
+				} else {
+					const res = await fetch(API_SOURCE_URL, { cache: "no-store" });
+					const jsonData = await res.json();
+					if (!res.ok) throw new Error(jsonData.error || "Failed to load entries");
+					if (!Array.isArray(jsonData)) throw new Error("Invalid pose prompt entries from API");
+					data = jsonData;
 				}
-
-				if (!res.ok) throw new Error(jsonData.error || "Failed to load entries");
-				data = Array.isArray(jsonData) ? jsonData : [];
+				data = sortPoseEntries(data);
+				if (request !== listRequestRef.current || version !== cache.version) return false;
+				publishEntryCache(cache, data);
 			}
-
-			data = sortPoseEntries(data);
+			if (request !== listRequestRef.current || version !== cache.version) return false;
 			setRows(data);
-
-			if (data.length && selectedId === null) {
-				selectRowById(data[0].id);
-			} else if (selectedId !== null) {
-				const exists = data.some((r) => r.id === selectedId);
-				if (exists) selectRowById(selectedId);
+			if (!options.preserveForm) {
+				const id = options.selectId !== undefined ? options.selectId : selectedIdRef.current ?? data[0]?.id ?? null;
+				if (id !== null && data.some((row) => row.id === id)) selectRowById(id, data);
 				else clearForm();
+			} else if (selectedIdRef.current !== null && !data.some((row) => row.id === selectedIdRef.current)) {
+				if (formDirtyRef.current) {
+					setStatusMessage("The selected entry was removed; copy your unsaved edits.", "error");
+					return false;
+				}
+				clearForm();
 			}
-
 			setStatusMessage("Loaded.", "ok");
+			return true;
 		} catch (error) {
+			if (request !== listRequestRef.current || version !== cache.version) return false;
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
+			return false;
 		}
 	};
 
-	const selectRowById = (id: number) => {
-		const row = rows.find((r) => r.id === id);
+	const selectRowById = (id: number, sourceRows = rows) => {
+		const row = sourceRows.find((r) => r.id === id);
 		if (!row) return;
-		if (row.id !== selectedId) {
+		if (row.id !== selectedIdRef.current) {
 			setSplitGroups([]);
 			setCopiedSplitGroups([]);
 		}
+		selectedIdRef.current = row.id;
+		formDirtyRef.current = false;
 		setSelectedId(row.id);
 		setTitle(row.title || "");
 		setContent(row.content || "");
@@ -189,6 +209,8 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 	};
 
 	const clearForm = () => {
+		selectedIdRef.current = null;
+		formDirtyRef.current = false;
 		setSelectedId(null);
 		setTitle("");
 		setContent("");
@@ -202,9 +224,9 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 		setStatusMessage("Adding...", "");
 		try {
 			let data: PosePromptEntry;
-
+			invalidateEntryCache(cache);
 			if (SYSTEM === 0) {
-				const source = await loadLocalEntries();
+				const source = await loadLocalEntries(cache);
 				const newId = Math.max(...source.map((r) => r.id), 0) + 1;
 				const newOrder = Math.max(...source.map((r) => r.order || 0), 0) + 1;
 				data = {
@@ -230,10 +252,11 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 				data = jsonData;
 			}
 
-			await fetchList();
-			selectRowById(data.id);
-			setStatusMessage("Added successfully.", "ok");
+			invalidateEntryCache(cache);
+			if (await fetchList({ force: true, selectId: data.id })) setStatusMessage("Added successfully.", "ok");
 		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
 		}
@@ -248,9 +271,9 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 		setStatusMessage("Updating...", "");
 		try {
 			let data: PosePromptEntry;
-
+			invalidateEntryCache(cache);
 			if (SYSTEM === 0) {
-				const source = await loadLocalEntries();
+				const source = await loadLocalEntries(cache);
 				const entry = source.find((r) => r.id === selectedId);
 				if (!entry) throw new Error("Entry not found");
 				entry.title = title || null;
@@ -271,10 +294,11 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 				data = jsonData;
 			}
 
-			await fetchList();
-			selectRowById(data.id);
-			setStatusMessage("Updated successfully.", "ok");
+			invalidateEntryCache(cache);
+			if (await fetchList({ force: true, selectId: data.id })) setStatusMessage("Updated successfully.", "ok");
 		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
 		}
@@ -289,8 +313,9 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 
 		setStatusMessage("Deleting...", "");
 		try {
+			invalidateEntryCache(cache);
 			if (SYSTEM === 0) {
-				const source = await loadLocalEntries();
+				const source = await loadLocalEntries(cache);
 				const index = source.findIndex((r) => r.id === selectedId);
 				if (index === -1) throw new Error("Entry not found");
 				source.splice(index, 1);
@@ -303,9 +328,11 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 			}
 
 			clearForm();
-			await fetchList();
-			setStatusMessage("Deleted successfully.", "ok");
+			invalidateEntryCache(cache);
+			if (await fetchList({ force: true, selectId: null })) setStatusMessage("Deleted successfully.", "ok");
 		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
 		}
@@ -314,8 +341,9 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 	const togglePin = async (row: PosePromptEntry) => {
 		const nextPinned = !row.pinned;
 		try {
+			invalidateEntryCache(cache);
 			if (SYSTEM === 0) {
-				const source = await loadLocalEntries();
+				const source = await loadLocalEntries(cache);
 				const entry = source.find((r) => r.id === row.id);
 				if (!entry) throw new Error("Entry not found");
 				entry.pinned = nextPinned;
@@ -333,11 +361,13 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 				if (!res.ok) throw new Error(jsonData.error || "Failed to update pin");
 			}
 
-			setRows((prev) =>
-				sortPoseEntries(prev.map((r) => (r.id === row.id ? { ...r, pinned: nextPinned } : r))),
-			);
-			setStatusMessage(nextPinned ? "Pinned." : "Unpinned.", "ok");
+			invalidateEntryCache(cache);
+			if (await fetchList({ force: true, preserveForm: true })) {
+				setStatusMessage(nextPinned ? "Pinned." : "Unpinned.", "ok");
+			}
 		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
 		}
@@ -495,36 +525,32 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 	};
 
 	const updateRowOrders = async (updatedRows: PosePromptEntry[]) => {
-		const updates = updatedRows.map((row, index) => ({
-			id: row.id,
-			order: updatedRows.length - index,
-		}));
-
-		for (const update of updates) {
-			try {
-				if (SYSTEM === 0) {
-					const source = await loadLocalEntries();
-					const entry = source.find((r) => r.id === update.id);
-					if (entry) {
-						entry.order = update.order;
-					}
-				} else {
-					const rowData = updatedRows.find((r) => r.id === update.id);
-					if (rowData) {
-						await fetch(`${API_SOURCE_URL}/${update.id}`, {
-							method: "PUT",
-							headers: { "content-type": "application/json" },
-							body: JSON.stringify({
-								title: rowData.title,
-								content: rowData.content,
-								order: update.order,
-							}),
-						});
-					}
+		invalidateEntryCache(cache);
+		try {
+			if (SYSTEM === 0) {
+				const source = await loadLocalEntries(cache);
+				for (const [index, row] of updatedRows.entries()) {
+					const entry = source.find((item) => item.id === row.id);
+					if (!entry) throw new Error("Entry not found");
+					entry.order = updatedRows.length - index;
 				}
-			} catch {
-				// keep same behavior as clipboard UI (ignore row-level order update errors)
+			} else {
+				for (const [index, row] of updatedRows.entries()) {
+					const response = await fetch(`${API_SOURCE_URL}/${row.id}`, {
+						method: "PUT",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify({ title: row.title, content: row.content, order: updatedRows.length - index }),
+					});
+					if (!response.ok) throw new Error(`Failed to update order (${response.status})`);
+				}
 			}
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
+		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
+			const message = error instanceof Error ? error.message : String(error);
+			setStatusMessage(`${message}. Some entries may have changed; refresh to retry.`, "error");
 		}
 	};
 
@@ -537,6 +563,7 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 						<p className="page-sub">Editing workspace with add, update, delete and copy actions.</p>
 						<small style={{ marginTop: "8px", display: "block", color: "#8f9aaa" }}>
 							Mode: <strong>{isLocalMode ? "Local JSON File" : "Production API"}</strong>
+							{isLocalMode ? " - edits stay in memory until logout or reload." : null}
 						</small>
 					</div>
 				</header>
@@ -544,7 +571,10 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 				<div className="shell">
 					<aside className="panel left">
 						<div className="toolbar">
-							<button type="button" className="btn secondary" onClick={fetchList}>
+							<button type="button" className="btn secondary" onClick={() => {
+								invalidateEntryCache(cache);
+								void fetchList({ force: true, preserveForm: true });
+							}}>
 								Refresh
 							</button>
 							<button type="button" className="btn primary" onClick={clearForm}>
@@ -632,7 +662,10 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 												type="text"
 												placeholder="Optional title"
 												value={title}
-												onChange={(e) => setTitle(e.target.value)}
+												onChange={(e) => {
+													formDirtyRef.current = true;
+													setTitle(e.target.value);
+												}}
 											/>
 										</div>
 
@@ -644,6 +677,7 @@ export function PosePrompt({ embedded }: PosePromptProps) {
 												placeholder="Paste or write content here..."
 												value={content}
 												onChange={(e) => {
+													formDirtyRef.current = true;
 													setContent(e.target.value);
 													setSplitGroups([]);
 													setCopiedSplitGroups([]);

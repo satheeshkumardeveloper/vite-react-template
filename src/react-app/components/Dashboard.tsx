@@ -4,9 +4,9 @@ import { ImageCloud } from "./ImageCloud";
 import { ImagePrompt } from "./ImagePrompt";
 import { ImagePromptHistory } from "./ImagePromptHistory";
 import { InstructionManagement } from "./InstructionManagement";
-import { Clipboard } from "./Clipboard";
-import { PosePrompt } from "./PosePrompt";
-import { Files } from "./Files";
+import { Clipboard, type ClipboardCache } from "./Clipboard";
+import { PosePrompt, type PosePromptCache } from "./PosePrompt";
+import { Files, type FilesCache } from "./Files";
 import { AIChat } from "./AIChat";
 import { PromptEditor } from "./PromptEditor";
 import { AIPromptEditor } from "./AIPromptEditor";
@@ -86,6 +86,19 @@ function ImageToPromptMenu({ activeView, onNavigate, mobile = false }: Dashboard
 
 export function Dashboard({ activeView, onNavigate }: DashboardProps) {
 	const { logout } = useAuth();
+	const [filesCache] = useState<FilesCache>(() => ({
+		folders: null,
+		filesByFolder: new Map(),
+		selectedFolder: "",
+		showFiles: false,
+		version: 0,
+	}));
+	const [clipboardCache] = useState<ClipboardCache>(() => ({
+		entries: null, localEntries: null, localLoad: null, listeners: new Set(), version: 0,
+	}));
+	const [posePromptCache] = useState<PosePromptCache>(() => ({
+		entries: null, localEntries: null, localLoad: null, listeners: new Set(), version: 0,
+	}));
 
 	const handleLogout = () => {
 		logout();
@@ -264,15 +277,15 @@ export function Dashboard({ activeView, onNavigate }: DashboardProps) {
 				</div>
 			) : activeView === "clipboard" ? (
 				<div className="dashboard-card dashboard-card--full">
-				<Clipboard embedded />
+				<Clipboard embedded cache={clipboardCache} />
 				</div>
 			) : activeView === "pose-prompt" ? (
 				<div className="dashboard-card dashboard-card--full">
-					<PosePrompt embedded />
+					<PosePrompt embedded cache={posePromptCache} />
 				</div>
 			) : activeView === "files" ? (
 				<div className="dashboard-card dashboard-card--full">
-					<Files embedded />
+					<Files embedded cache={filesCache} />
 				</div>
 			) : activeView === "prompt-editor" ? (
 				<div className="dashboard-card dashboard-card--full">

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getLocalEntries, invalidateEntryCache, publishEntryCache, type EntryCache } from "./entryCache";
 import "../styles/Clipboard.css";
 
 type ClipboardEntry = {
@@ -9,31 +10,8 @@ type ClipboardEntry = {
 	order: number;
 };
 
-const SAMPLE_DATA: ClipboardEntry[] = [
-	{
-		id: 1,
-		title: "API Response",
-		content: "Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
-		updated_at: "2026-08-27T10:30:00Z",
-		order: 3,
-	},
-	{
-		id: 2,
-		title: "Quick Note",
-		content: "Remember to update the documentation tomorrow.",
-		updated_at: "2026-08-27T09:15:00Z",
-		order: 2,
-	},
-	{
-		id: 3,
-		title: "Code Snippet",
-		content: 'const hello = () => console.log("Hello, world!");',
-		updated_at: "2026-08-27T08:45:00Z",
-		order: 1,
-	},
-];
+export type ClipboardCache = EntryCache<ClipboardEntry>;
 
-// 0 = Local/Dev (use sample data), 1 = Production (use API)
 const ENVIRONMENT = import.meta.env.VITE_ENVIRONMENT?.trim() || "production";
 const JSON_SOURCE_URL = "/clipboard/entries.json";
 const API_SOURCE_URL = "/api/clipboard";
@@ -42,10 +20,11 @@ const SYSTEM: 0 | 1 = isLocalMode ? 0 : 1;
 
 type ClipboardProps = {
 	embedded?: boolean;
+	cache: ClipboardCache;
 };
 
-export function Clipboard({ embedded }: ClipboardProps) {
-	const [rows, setRows] = useState<ClipboardEntry[]>([]);
+export function Clipboard({ embedded, cache }: ClipboardProps) {
+	const [rows, setRows] = useState<ClipboardEntry[]>(() => cache.entries ?? []);
 	const [selectedId, setSelectedId] = useState<number | null>(null);
 	const [title, setTitle] = useState("");
 	const [content, setContent] = useState("");
@@ -54,9 +33,29 @@ export function Clipboard({ embedded }: ClipboardProps) {
 	const [updatedAt, setUpdatedAt] = useState("Not saved");
 	const [formTitle, setFormTitle] = useState("New Entry");
 	const [draggedItem, setDraggedItem] = useState<number | null>(null);
+	const selectedIdRef = useRef<number | null>(null);
+	const listRequestRef = useRef(0);
+	const formDirtyRef = useRef(false);
 
 	useEffect(() => {
+		const syncEntries = (data: ClipboardEntry[]) => {
+			setRows(data);
+			const id = selectedIdRef.current;
+			if (id === null) return;
+			if (!data.some((row) => row.id === id)) {
+				if (formDirtyRef.current) setStatusMessage("The selected entry was removed; copy your unsaved edits.", "error");
+				else clearForm();
+			} else if (!formDirtyRef.current) {
+				selectRowById(id, data);
+			}
+		};
+		cache.listeners.add(syncEntries);
 		fetchList();
+		return () => {
+			cache.listeners.delete(syncEntries);
+			listRequestRef.current += 1;
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
 	const formatDate = (value: string | null | undefined) => {
@@ -71,75 +70,62 @@ export function Clipboard({ embedded }: ClipboardProps) {
 		setStatusKind(kind);
 	};
 
-	const fetchList = async () => {
+	const loadLocalEntries = () => getLocalEntries(cache, async () => {
+		const res = await fetch(JSON_SOURCE_URL, { cache: "no-store" });
+		if (!res.ok) throw new Error(`${res.status} Error loading from local JSON`);
+		const data: unknown = await res.json();
+		if (!Array.isArray(data)) throw new Error("Invalid clipboard entries in local JSON");
+		return data as ClipboardEntry[];
+	});
+
+	const fetchList = async (options: { force?: boolean; selectId?: number | null; preserveForm?: boolean } = {}) => {
+		const request = ++listRequestRef.current;
+		const version = cache.version;
 		setStatusMessage("Loading...", "");
 		try {
-			let data: ClipboardEntry[];
-
-			if (SYSTEM === 0) {
-				// Local/Dev mode - load from JSON file
-				console.log("Loading from local JSON file:", JSON_SOURCE_URL);
-				const res = await fetch(JSON_SOURCE_URL, { cache: "no-store" });
-				const text = await res.text();
-				console.log("Response status:", res.status);
-				console.log("Response text (first 200 chars):", text.substring(0, 200));
-
-				let jsonData;
-				try {
-					jsonData = JSON.parse(text);
-				} catch (parseErr) {
-					console.error("JSON parse error:", parseErr);
-					throw new Error(`Invalid JSON from local file: ${text.substring(0, 50)}`);
+			let data = options.force ? null : cache.entries;
+			if (data === null) {
+				if (SYSTEM === 0) {
+					data = [...await loadLocalEntries()];
+				} else {
+					const res = await fetch(API_SOURCE_URL, { cache: "no-store" });
+					const jsonData = await res.json();
+					if (!res.ok) throw new Error(jsonData.error || "Failed to load entries");
+					if (!Array.isArray(jsonData)) throw new Error("Invalid clipboard entries from API");
+					data = jsonData;
 				}
-
-				if (!res.ok) {
-					throw new Error(`${res.status} Error loading from local JSON`);
-				}
-
-				data = Array.isArray(jsonData) ? jsonData : [];
-				console.log(`Successfully loaded ${data.length} entries from local JSON`);
-			} else {
-				// Production mode - fetch from API
-				console.log("Loading from API:", API_SOURCE_URL);
-				const res = await fetch(API_SOURCE_URL, { cache: "no-store" });
-				const text = await res.text();
-				console.log("Response status:", res.status);
-				console.log("Response text (first 200 chars):", text.substring(0, 200));
-
-				let jsonData;
-				try {
-					jsonData = JSON.parse(text);
-				} catch (parseErr) {
-					console.error("JSON parse error:", parseErr);
-					throw new Error(`Invalid JSON from API: ${text.substring(0, 50)}`);
-				}
-
-				if (!res.ok) throw new Error(jsonData.error || "Failed to load entries");
-				data = Array.isArray(jsonData) ? jsonData : [];
-				console.log(`Successfully loaded ${data.length} entries from API`);
+				if (request !== listRequestRef.current || version !== cache.version) return false;
+				publishEntryCache(cache, data);
 			}
-
+			if (request !== listRequestRef.current || version !== cache.version) return false;
 			setRows(data);
-
-			if (data.length && selectedId === null) {
-				selectRowById(data[0].id);
-			} else if (selectedId !== null) {
-				const exists = data.some((r) => r.id === selectedId);
-				if (exists) selectRowById(selectedId);
+			if (!options.preserveForm) {
+				const id = options.selectId !== undefined ? options.selectId : selectedIdRef.current ?? data[0]?.id ?? null;
+				if (id !== null && data.some((row) => row.id === id)) selectRowById(id, data);
 				else clearForm();
+			} else if (selectedIdRef.current !== null && !data.some((row) => row.id === selectedIdRef.current)) {
+				if (formDirtyRef.current) {
+					setStatusMessage("The selected entry was removed; copy your unsaved edits.", "error");
+					return false;
+				}
+				clearForm();
 			}
-
 			setStatusMessage("Loaded.", "ok");
+			return true;
 		} catch (error) {
+			if (request !== listRequestRef.current || version !== cache.version) return false;
 			const message = error instanceof Error ? error.message : String(error);
 			console.error("Load entries error:", message);
 			setStatusMessage(message, "error");
+			return false;
 		}
 	};
 
-	const selectRowById = (id: number) => {
-		const row = rows.find((r) => r.id === id);
+	const selectRowById = (id: number, sourceRows = rows) => {
+		const row = sourceRows.find((r) => r.id === id);
 		if (!row) return;
+		selectedIdRef.current = row.id;
+		formDirtyRef.current = false;
 		setSelectedId(row.id);
 		setTitle(row.title || "");
 		setContent(row.content || "");
@@ -148,6 +134,8 @@ export function Clipboard({ embedded }: ClipboardProps) {
 	};
 
 	const clearForm = () => {
+		selectedIdRef.current = null;
+		formDirtyRef.current = false;
 		setSelectedId(null);
 		setTitle("");
 		setContent("");
@@ -159,11 +147,11 @@ export function Clipboard({ embedded }: ClipboardProps) {
 		setStatusMessage("Adding...", "");
 		try {
 			let data: ClipboardEntry;
-
+			invalidateEntryCache(cache);
 			if (SYSTEM === 0) {
-				// Local/Dev mode
-				const newId = Math.max(...SAMPLE_DATA.map((r) => r.id), 0) + 1;
-				const newOrder = Math.max(...SAMPLE_DATA.map((r) => r.order || 0), 0) + 1;
+				const source = await loadLocalEntries();
+				const newId = Math.max(...source.map((r) => r.id), 0) + 1;
+				const newOrder = Math.max(...source.map((r) => r.order || 0), 0) + 1;
 				data = {
 					id: newId,
 					title: title || null,
@@ -171,9 +159,8 @@ export function Clipboard({ embedded }: ClipboardProps) {
 					updated_at: new Date().toISOString(),
 					order: newOrder,
 				};
-				SAMPLE_DATA.push(data);
+				source.unshift(data);
 			} else {
-				// Production mode
 				const res = await fetch("/api/clipboard", {
 					method: "POST",
 					headers: { "content-type": "application/json" },
@@ -187,10 +174,11 @@ export function Clipboard({ embedded }: ClipboardProps) {
 				data = jsonData;
 			}
 
-			await fetchList();
-			selectRowById(data.id);
-			setStatusMessage("Added successfully.", "ok");
+			invalidateEntryCache(cache);
+			if (await fetchList({ force: true, selectId: data.id })) setStatusMessage("Added successfully.", "ok");
 		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
 		}
@@ -205,17 +193,16 @@ export function Clipboard({ embedded }: ClipboardProps) {
 		setStatusMessage("Updating...", "");
 		try {
 			let data: ClipboardEntry;
-
+			invalidateEntryCache(cache);
 			if (SYSTEM === 0) {
-				// Local/Dev mode
-				const entry = SAMPLE_DATA.find((r) => r.id === selectedId);
+				const source = await loadLocalEntries();
+				const entry = source.find((r) => r.id === selectedId);
 				if (!entry) throw new Error("Entry not found");
 				entry.title = title || null;
 				entry.content = content || null;
 				entry.updated_at = new Date().toISOString();
 				data = entry;
 			} else {
-				// Production mode
 				const res = await fetch(`/api/clipboard/${selectedId}`, {
 					method: "PUT",
 					headers: { "content-type": "application/json" },
@@ -229,10 +216,11 @@ export function Clipboard({ embedded }: ClipboardProps) {
 				data = jsonData;
 			}
 
-			await fetchList();
-			selectRowById(data.id);
-			setStatusMessage("Updated successfully.", "ok");
+			invalidateEntryCache(cache);
+			if (await fetchList({ force: true, selectId: data.id })) setStatusMessage("Updated successfully.", "ok");
 		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
 		}
@@ -247,13 +235,13 @@ export function Clipboard({ embedded }: ClipboardProps) {
 
 		setStatusMessage("Deleting...", "");
 		try {
+			invalidateEntryCache(cache);
 			if (SYSTEM === 0) {
-				// Local/Dev mode
-				const index = SAMPLE_DATA.findIndex((r) => r.id === selectedId);
+				const source = await loadLocalEntries();
+				const index = source.findIndex((r) => r.id === selectedId);
 				if (index === -1) throw new Error("Entry not found");
-				SAMPLE_DATA.splice(index, 1);
+				source.splice(index, 1);
 			} else {
-				// Production mode
 				const res = await fetch(`/api/clipboard/${selectedId}`, {
 					method: "DELETE",
 				});
@@ -262,9 +250,11 @@ export function Clipboard({ embedded }: ClipboardProps) {
 			}
 
 			clearForm();
-			await fetchList();
-			setStatusMessage("Deleted successfully.", "ok");
+			invalidateEntryCache(cache);
+			if (await fetchList({ force: true, selectId: null })) setStatusMessage("Deleted successfully.", "ok");
 		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(message, "error");
 		}
@@ -309,35 +299,33 @@ export function Clipboard({ embedded }: ClipboardProps) {
 	};
 
 	const updateRowOrders = async (updatedRows: ClipboardEntry[]) => {
-		const updates = updatedRows.map((row, index) => ({
-			id: row.id,
-			order: updatedRows.length - index,
-		}));
-
-		for (const update of updates) {
-			try {
-				if (SYSTEM === 0) {
-					const entry = SAMPLE_DATA.find((r) => r.id === update.id);
-					if (entry) {
-						entry.order = update.order;
-					}
-				} else {
-					const rowData = updatedRows.find((r) => r.id === update.id);
-					if (rowData) {
-						await fetch(`/api/clipboard/${update.id}`, {
-							method: "PUT",
-							headers: { "content-type": "application/json" },
-							body: JSON.stringify({
-								title: rowData.title,
-								content: rowData.content,
-								order: update.order,
-							}),
-						});
-					}
+		invalidateEntryCache(cache);
+		try {
+			if (SYSTEM === 0) {
+				const source = await loadLocalEntries();
+				for (const [index, row] of updatedRows.entries()) {
+					const entry = source.find((item) => item.id === row.id);
+					if (!entry) throw new Error("Entry not found");
+					entry.order = updatedRows.length - index;
 				}
-			} catch (error) {
-				console.error("Failed to update order:", error);
+				source.sort((a, b) => b.order - a.order || b.id - a.id);
+			} else {
+				for (const [index, row] of updatedRows.entries()) {
+					const response = await fetch(`${API_SOURCE_URL}/${row.id}`, {
+						method: "PUT",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify({ title: row.title, content: row.content, order: updatedRows.length - index }),
+					});
+					if (!response.ok) throw new Error(`Failed to update order (${response.status})`);
+				}
 			}
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
+		} catch (error) {
+			invalidateEntryCache(cache);
+			await fetchList({ force: true, preserveForm: true });
+			const message = error instanceof Error ? error.message : String(error);
+			setStatusMessage(`${message}. Some entries may have changed; refresh to retry.`, "error");
 		}
 	};
 
@@ -350,6 +338,7 @@ export function Clipboard({ embedded }: ClipboardProps) {
 						<p className="page-sub">Editing workspace with add, update, delete and copy actions.</p>
 						<small style={{ marginTop: "8px", display: "block", color: "#8f9aaa" }}>
 							Mode: <strong>{isLocalMode ? "Local JSON File" : "Production API"}</strong>
+							{isLocalMode ? " - edits stay in memory until logout or reload." : null}
 						</small>
 					</div>
 				</header>
@@ -357,7 +346,10 @@ export function Clipboard({ embedded }: ClipboardProps) {
 				<div className="shell">
 					<aside className="panel left">
 						<div className="toolbar">
-							<button type="button" className="btn secondary" onClick={fetchList}>
+							<button type="button" className="btn secondary" onClick={() => {
+								invalidateEntryCache(cache);
+								void fetchList({ force: true, preserveForm: true });
+							}}>
 								Refresh
 							</button>
 							<button type="button" className="btn primary" onClick={clearForm}>
@@ -401,7 +393,10 @@ export function Clipboard({ embedded }: ClipboardProps) {
 									type="text"
 									placeholder="Optional title"
 									value={title}
-									onChange={(e) => setTitle(e.target.value)}
+									onChange={(e) => {
+										formDirtyRef.current = true;
+										setTitle(e.target.value);
+									}}
 								/>
 							</div>
 
@@ -411,7 +406,10 @@ export function Clipboard({ embedded }: ClipboardProps) {
 									id="clipboard-content"
 									placeholder="Paste or write content here..."
 									value={content}
-									onChange={(e) => setContent(e.target.value)}
+									onChange={(e) => {
+										formDirtyRef.current = true;
+										setContent(e.target.value);
+									}}
 								/>
 							</div>
 

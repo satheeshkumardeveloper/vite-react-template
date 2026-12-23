@@ -5,6 +5,7 @@ import "../styles/Files.css";
 
 type FilesProps = {
 	embedded?: boolean;
+	cache: FilesCache;
 };
 
 type FileRecord = {
@@ -13,6 +14,14 @@ type FileRecord = {
 	ETag?: string;
 	Size?: number;
 	StorageClass?: string;
+};
+
+export type FilesCache = {
+	folders: string[] | null;
+	filesByFolder: Map<string, FileRecord[]>;
+	selectedFolder: string;
+	showFiles: boolean;
+	version: number;
 };
 
 type ConfigValues = {
@@ -243,7 +252,7 @@ async function loadThumbWithCache(
 	return signedOriginalUrl;
 }
 
-export function Files({ embedded }: FilesProps) {
+export function Files({ embedded, cache }: FilesProps) {
 	const [settings, setSettings] = useState<ConfigValues>({
 		endpoint: "https://154ae3f25894982cac7efae1a24569ae.r2.cloudflarestorage.com",
 		bucket: "sathesh",
@@ -252,7 +261,9 @@ export function Files({ embedded }: FilesProps) {
 		accessKey: "422be9dec1585909153c34f9524f715d",
 		secretKey: "4bcafc797df3f74247aab1469e53c8cd0b7e7960174e7c641d19752366832cdf",
 	});
-	const [files, setFiles] = useState<FileRecord[]>([]);
+	const [files, setFiles] = useState<FileRecord[]>(() =>
+		cache.showFiles ? cache.filesByFolder.get(cache.selectedFolder) ?? [] : [],
+	);
 	const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
 	const [searchTerm, setSearchTerm] = useState("");
 	const [status, setStatus] = useState("");
@@ -262,9 +273,8 @@ export function Files({ embedded }: FilesProps) {
 	const [urlFiles, setUrlFiles] = useState<File[]>([]);
 	const [showThumbs, setShowThumbs] = useState(false);
 	const [galleryViewEnabled, setGalleryViewEnabled] = useState(false);
-	const [folderFilter, setFolderFilter] = useState("");
-	const [uploadFolderOptions, setUploadFolderOptions] = useState<string[]>([]);
-	const [allFolders, setAllFolders] = useState<string[]>([]);
+	const [folderFilter, setFolderFilter] = useState(() => cache.selectedFolder);
+	const [allFolders, setAllFolders] = useState<string[]>(() => cache.folders ?? []);
 	const [uploadFolderMenuOpen, setUploadFolderMenuOpen] = useState(false);
 	const [uploadFolderActiveIndex, setUploadFolderActiveIndex] = useState(0);
 	const [showConfirm, setShowConfirm] = useState(false);
@@ -295,11 +305,27 @@ export function Files({ embedded }: FilesProps) {
 	const searchInputRef = useRef<HTMLInputElement | null>(null);
 	const statusRef = useRef<string>("");
 	const thumbRequestedRef = useRef<Set<string>>(new Set());
+	const folderFilterRef = useRef(cache.selectedFolder);
+	const folderRequestRef = useRef(0);
+	const filesRequestRef = useRef(0);
 
 	const setStatusMessage = (message: string, kind: "ok" | "error" | "" = "") => {
 		setStatus(message);
 		setStatusKind(kind);
 		statusRef.current = message;
+	};
+
+	const invalidateCache = () => {
+		cache.version += 1;
+		cache.folders = null;
+		cache.filesByFolder.clear();
+	};
+
+	const selectFolder = (path: string, showFiles: boolean) => {
+		folderFilterRef.current = path;
+		cache.selectedFolder = path;
+		cache.showFiles = showFiles;
+		setFolderFilter(path);
 	};
 
 	const folderInputProps = {
@@ -359,30 +385,40 @@ export function Files({ embedded }: FilesProps) {
 	}, [files, folderFilter]);
 
 	const loadFilesByFolder = async (folderPath: string) => {
+		const request = ++filesRequestRef.current;
+		const version = cache.version;
+		if (folderFilterRef.current === folderPath) cache.showFiles = true;
 		setLoadingFiles(true);
 		try {
-			const response = await fetch(`${FILE_API_BASE}/by-folder?folder=${encodeURIComponent(folderPath)}`, {
-				cache: "no-store",
-			});
-			if (!response.ok) {
-				throw new Error(await response.text());
+			let visibleFiles = cache.filesByFolder.get(folderPath);
+			if (!visibleFiles) {
+				const response = await fetch(`${FILE_API_BASE}/by-folder?folder=${encodeURIComponent(folderPath)}`, {
+					cache: "no-store",
+				});
+				if (!response.ok) {
+					throw new Error(await response.text());
+				}
+				const payload = (await response.json()) as FileRecord[];
+				visibleFiles = payload.filter((item) => !isThumbCacheKey(item.Key));
+				if (request !== filesRequestRef.current || version !== cache.version) return;
+				cache.filesByFolder.set(folderPath, visibleFiles);
 			}
-			const payload = (await response.json()) as FileRecord[];
-			const visibleFiles = payload.filter((item) => !isThumbCacheKey(item.Key));
+			if (request !== filesRequestRef.current || version !== cache.version) return;
 			setFiles(visibleFiles);
 			setSelectedKeys([]);
 			setStatusMessage(`Loaded files from ${folderPath}.`, "ok");
 		} catch (error) {
+			if (request !== filesRequestRef.current || version !== cache.version) return;
 			const message = error instanceof Error ? error.message : String(error);
 			setFiles([]);
 			setStatusMessage(`Failed to load files: ${message}`, "error");
 		} finally {
-			setLoadingFiles(false);
+			if (request === filesRequestRef.current) setLoadingFiles(false);
 		}
 	};
 
 	const browseFolder = (path: string) => {
-		setFolderFilter(path);
+		selectFolder(path, true);
 		setGalleryViewEnabled(false);
 		loadFilesByFolder(path);
 	};
@@ -478,31 +514,55 @@ export function Files({ embedded }: FilesProps) {
 	};
 
 	const loadFolders = async () => {
+		const request = ++folderRequestRef.current;
+		const version = cache.version;
 		try {
 			setStatusMessage("Loading folder structure...");
-			const response = await fetch(`${FILE_API_BASE}/folders`, { cache: "no-store" });
-			if (!response.ok) {
-				throw new Error(await response.text());
+			let folderList = cache.folders;
+			if (folderList === null) {
+				const response = await fetch(`${FILE_API_BASE}/folders`, { cache: "no-store" });
+				if (!response.ok) {
+					throw new Error(await response.text());
+				}
+				const payload = (await response.json()) as { folders: string[] };
+				folderList = payload.folders || [];
+				if (request !== folderRequestRef.current || version !== cache.version) return false;
+				cache.folders = folderList;
 			}
-			const payload = (await response.json()) as { folders: string[] };
-			const folderList = payload.folders || [];
-			// Store all folders for tree display
+			if (request !== folderRequestRef.current || version !== cache.version) return false;
 			setAllFolders(folderList);
-			setUploadFolderOptions(folderList);
-			setFiles([]);
-			setSelectedKeys([]);
-			setStatusMessage("Folders loaded. Select a folder to view files.", "ok");
-			// Do not load root files automatically; user must click a folder to load files.
+			setStatusMessage(cache.showFiles ? "Folders loaded." : "Folders loaded. Select a folder to view files.", "ok");
+			return true;
 		} catch (error) {
+			if (request !== folderRequestRef.current || version !== cache.version) return false;
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(`Failed to load folders: ${message}`, "error");
+			return false;
 		}
 	};
 
 	useEffect(() => {
 		loadFolders();
+		if (cache.showFiles && !cache.filesByFolder.has(cache.selectedFolder)) {
+			loadFilesByFolder(cache.selectedFolder);
+		}
+		return () => {
+			folderRequestRef.current += 1;
+			filesRequestRef.current += 1;
+		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
+
+	const refreshListings = async () => {
+		const foldersLoaded = await loadFolders();
+		if (folderFilterRef.current) await loadFilesByFolder(folderFilterRef.current);
+		if (!foldersLoaded) setStatusMessage("Failed to refresh folders. Try Refresh List again.", "error");
+	};
+
+	const handleRefreshList = async () => {
+		invalidateCache();
+		await refreshListings();
+	};
 
 	const confirmActionWithText = async (message: string, action: () => Promise<void> | void) => {
 		setConfirmText(message);
@@ -519,6 +579,7 @@ export function Files({ embedded }: FilesProps) {
 			setShowDeleteLoader(true);
 			setDeleteLoaderText(`Deleting ${selectedKeys.length} file${selectedKeys.length === 1 ? "" : "s"}...`);
 			try {
+				invalidateCache();
 				const response = await fetch(FILE_API_BASE, {
 					method: "DELETE",
 					headers: { "Content-Type": "application/json" },
@@ -527,12 +588,14 @@ export function Files({ embedded }: FilesProps) {
 				if (!response.ok) {
 					throw new Error(await response.text());
 				}
+				invalidateCache();
 				setSelectedKeys([]);
 				setStatusMessage(`Deleted ${selectedKeys.length} selected file${selectedKeys.length === 1 ? "" : "s"}.`, "ok");
-				await loadFilesByFolder(folderFilter);
+				await refreshListings();
 			} catch (error) {
+				invalidateCache();
 				const message = error instanceof Error ? error.message : String(error);
-				setStatusMessage(`Delete failed: ${message}`, "error");
+				setStatusMessage(`Delete failed: ${message}. Refresh List to check for changes.`, "error");
 			} finally {
 				setShowDeleteLoader(false);
 				setShowConfirm(false);
@@ -596,6 +659,7 @@ export function Files({ embedded }: FilesProps) {
 			}
 
 			setUploadProgress({ visible: true, percent: 50, label: "Sending to server..." });
+			invalidateCache();
 			const response = await fetch(`${FILE_API_BASE}/upload`, {
 				method: "POST",
 				body: formData,
@@ -603,6 +667,7 @@ export function Files({ embedded }: FilesProps) {
 			if (!response.ok) {
 				throw new Error(await response.text());
 			}
+			invalidateCache();
 			setUploadProgress({ visible: true, percent: 100, label: "Upload complete" });
 			setStatusMessage(`Upload complete (${selectedItems.length} file${selectedItems.length === 1 ? "" : "s"}).`, "ok");
 			if (fileInputRef.current) fileInputRef.current.value = "";
@@ -611,26 +676,14 @@ export function Files({ embedded }: FilesProps) {
 			setUrlFiles([]);
 			setUploadFolderName("");
 			setTimeout(() => setUploadProgress({ visible: false, percent: 0, label: "Preparing upload..." }), 800);
-			await loadFolders();
+			await refreshListings();
 		} catch (error) {
+			invalidateCache();
 			const message = error instanceof Error ? error.message : String(error);
-			setStatusMessage(`Upload failed: ${message}`, "error");
+			setStatusMessage(`Upload failed: ${message}. Refresh List to check for changes.`, "error");
 			setUploadProgress({ visible: false, percent: 0, label: "Preparing upload..." });
 		}
 	};
-
-	const getFolderNameTree = (list: FileRecord[]) => {
-		const folderSet = new Set<string>();
-		for (const item of list) {
-			const folderPath = getFolderPathFromKey(item.Key || "");
-			if (folderPath && folderPath !== "(root)") folderSet.add(folderPath);
-		}
-		return Array.from(folderSet).sort((a, b) => a.localeCompare(b));
-	};
-
-	useEffect(() => {
-		setUploadFolderOptions(getFolderNameTree(files));
-	}, [files]);
 
 	const getFlatFolderList = (tree: Record<string, any>, parentPath = ""): string[] => {
 		const entries = Object.keys(tree).sort((a, b) => a.localeCompare(b));
@@ -694,6 +747,7 @@ export function Files({ embedded }: FilesProps) {
 			setShowDeleteLoader(true);
 			setDeleteLoaderText(`Deleting ${key}...`);
 			try {
+				invalidateCache();
 				const response = await fetch(FILE_API_BASE, {
 					method: "DELETE",
 					headers: { "Content-Type": "application/json" },
@@ -702,11 +756,13 @@ export function Files({ embedded }: FilesProps) {
 				if (!response.ok) {
 					throw new Error(await response.text());
 				}
+				invalidateCache();
 				setStatusMessage("File deleted.", "ok");
-				await loadFilesByFolder(folderFilter);
+				await refreshListings();
 			} catch (error) {
+				invalidateCache();
 				const message = error instanceof Error ? error.message : String(error);
-				setStatusMessage(`Delete failed: ${message}`, "error");
+				setStatusMessage(`Delete failed: ${message}. Refresh List to check for changes.`, "error");
 			} finally {
 				setShowDeleteLoader(false);
 				setShowConfirm(false);
@@ -716,8 +772,8 @@ export function Files({ embedded }: FilesProps) {
 
 	const handleUploadFolderMenu = (value: string) => {
 		const filtered = !value
-			? uploadFolderOptions
-			: uploadFolderOptions.filter((folderPath) => folderPath.toLowerCase().includes(value.toLowerCase()));
+			? allFolders
+			: allFolders.filter((folderPath) => folderPath.toLowerCase().includes(value.toLowerCase()));
 		return filtered;
 	};
 
@@ -883,7 +939,7 @@ export function Files({ embedded }: FilesProps) {
 												</button>
 											))
 										) : (
-											<div className="folder-option-empty">{uploadFolderOptions.length ? "No matching folders" : "No folders available yet"}</div>
+											<div className="folder-option-empty">{allFolders.length ? "No matching folders" : "No folders available yet"}</div>
 										)}
 									</div>
 								</div>
@@ -929,7 +985,7 @@ export function Files({ embedded }: FilesProps) {
 					<span className="pill">{files.length} file{files.length === 1 ? "" : "s"}</span>
 				</div>
 						<div className="list-top-center">
-							<button type="button" className="secondary" onClick={() => loadFilesByFolder(folderFilter)}>Refresh List</button>
+							<button type="button" className="secondary" onClick={handleRefreshList}>Refresh List</button>
 						</div>
 						<div className="list-top-right select-tools">
 							<button type="button" className={`icon-btn secondary ${showThumbs ? "active" : ""}`} onClick={() => setShowThumbs((prev) => !prev)} title={showThumbs ? "Thumbnails ON — click to disable" : "Thumbnails OFF — click to enable"} aria-label="Toggle thumbnails" aria-pressed={showThumbs}>
@@ -953,13 +1009,17 @@ export function Files({ embedded }: FilesProps) {
 						<div className="folder-tree-head">
 							<span className="folder-tree-title">Folders</span>
 							<button type="button" className={`folder-chip ${folderFilter === "(root)" ? "active" : ""}`} onClick={() => {
-								setFolderFilter("(root)");
+								filesRequestRef.current += 1;
+								setLoadingFiles(false);
+								selectFolder("(root)", false);
 								setFiles([]);
 								setSelectedKeys([]);
 								setStatusMessage("Root folder selected. Click a folder to load its files.", "ok");
 							}}>Root</button>
 							<button type="button" className={`folder-chip ${folderFilter === "" ? "active" : ""}`} onClick={() => {
-								setFolderFilter("");
+								filesRequestRef.current += 1;
+								setLoadingFiles(false);
+								selectFolder("", false);
 								setFiles([]);
 								setSelectedKeys([]);
 								setStatusMessage("All folders selected. Click a folder to load its files.", "ok");
