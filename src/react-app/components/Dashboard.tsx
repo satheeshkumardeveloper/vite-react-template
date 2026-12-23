@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { ImageCloud } from "./ImageCloud";
 import { ImagePrompt } from "./ImagePrompt";
@@ -16,6 +17,72 @@ type DashboardProps = {
 	activeView: "dashboard" | "image-prompt" | "image-cloud" | "history" | "instruction" | "clipboard" | "pose-prompt" | "files" | "ai-chat" | "prompt-editor" | "ai-prompt-editor" | "ocr-ai";
 	onNavigate: (view: "dashboard" | "image-prompt" | "image-cloud" | "history" | "instruction" | "clipboard" | "pose-prompt" | "files" | "ai-chat" | "prompt-editor" | "ai-prompt-editor" | "ocr-ai") => void;
 };
+
+function ImageToPromptMenu({ activeView, onNavigate, mobile = false }: DashboardProps & { mobile?: boolean }) {
+	const [open, setOpen] = useState(false);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const active = activeView === "image-prompt" || activeView === "image-cloud";
+	const panelId = mobile ? "mobile-image-to-prompt-menu" : "image-to-prompt-menu";
+
+	return (
+		<div
+			className={mobile ? "mobile-image-to-prompt" : "nav-item nav-item--dropdown image-to-prompt"}
+			onMouseEnter={() => {
+				if (!mobile) setOpen(true);
+			}}
+			onMouseLeave={() => {
+				if (!mobile) setOpen(false);
+			}}
+			onFocus={(event) => {
+				if (!mobile && !event.currentTarget.contains(event.relatedTarget)) setOpen(true);
+			}}
+			onBlur={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+			}}
+			onKeyDown={(event) => {
+				if (event.key === "Escape" && open) {
+					event.preventDefault();
+					setOpen(false);
+					triggerRef.current?.focus();
+				}
+			}}
+		>
+			<button
+				ref={triggerRef}
+				type="button"
+				className={mobile
+					? `mobile-nav-button${active ? " mobile-nav-button--active" : ""}`
+					: `nav-trigger${active ? " nav-item--active" : ""}`}
+				aria-expanded={open}
+				aria-controls={open ? panelId : undefined}
+				onClick={mobile ? () => setOpen((previous) => !previous) : undefined}
+			>
+				Image-to-Prompt
+			</button>
+			{open && (
+				<div id={panelId} className={mobile ? "mobile-image-to-prompt-panel" : "dropdown-panel image-to-prompt-panel"}>
+					{([
+						["image-prompt", "G-Prompt"],
+						["image-cloud", "CloudFlare"],
+					] as const).map(([view, label]) => (
+						<button
+							key={view}
+							type="button"
+							className={activeView === view ? "dropdown-link active" : "dropdown-link"}
+							aria-current={activeView === view ? "page" : undefined}
+							onClick={() => {
+								setOpen(false);
+								onNavigate(view);
+							}}
+						>
+							{label}
+						</button>
+					))}
+				</div>
+			)}
+		</div>
+	);
+}
 
 export function Dashboard({ activeView, onNavigate }: DashboardProps) {
 	const { logout } = useAuth();
@@ -43,20 +110,7 @@ export function Dashboard({ activeView, onNavigate }: DashboardProps) {
 					>
 						<span>Home</span>
 					</button>
-					<button
-						type="button"
-						className={activeView === "image-prompt" ? "nav-item nav-item--active" : "nav-item"}
-						onClick={() => onNavigate("image-prompt")}
-					>
-						<span>G-Prompt</span>
-					</button>
-					<button
-						type="button"
-						className={activeView === "image-cloud" ? "nav-item nav-item--active" : "nav-item"}
-						onClick={() => onNavigate("image-cloud")}
-					>
-						<span>CloudFlare</span>
-					</button>
+					<ImageToPromptMenu activeView={activeView} onNavigate={onNavigate} />
 					<button
 						type="button"
 						className={activeView === "ai-chat" ? "nav-item nav-item--active" : "nav-item"}
@@ -96,7 +150,7 @@ export function Dashboard({ activeView, onNavigate }: DashboardProps) {
 						<button type="button" className="nav-trigger">
 							<span>Master</span>
 						</button>
-						<div className="dropdown-panel">
+						<div className="dropdown-panel dropdown-panel--master">
 							<div className="dropdown-section">
 								<button
 									type="button"
@@ -142,12 +196,7 @@ export function Dashboard({ activeView, onNavigate }: DashboardProps) {
 				<button type="button" className="mobile-nav-button" onClick={() => onNavigate("dashboard")}>
 					Home
 				</button>
-				<button type="button" className={activeView === "image-prompt" ? "mobile-nav-button mobile-nav-button--active" : "mobile-nav-button"} onClick={() => onNavigate("image-prompt")}>
-					G-Prompt
-				</button>
-				<button type="button" className={activeView === "image-cloud" ? "mobile-nav-button mobile-nav-button--active" : "mobile-nav-button"} onClick={() => onNavigate("image-cloud")}>
-					CloudFlare
-				</button>
+				<ImageToPromptMenu activeView={activeView} onNavigate={onNavigate} mobile />
 				<button type="button" className={activeView === "ai-chat" ? "mobile-nav-button mobile-nav-button--active" : "mobile-nav-button"} onClick={() => onNavigate("ai-chat")}>
 					AI-Chat
 				</button>

@@ -12,151 +12,6 @@ type SavedPrompt = {
 
 type ViewMode = "table" | "grid";
 
-const IS_LOCAL = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-
-const DUMMY_PROMPTS: SavedPrompt[] = [
-	{
-		id: 1,
-		prompt: "A professional portrait of a woman wearing a red business suit, sitting in an office chair with a confident smile, natural lighting from a window, sharp focus on face, modern office background, professional photography style",
-		category: "portrait",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 2,
-		prompt: "Fashion photography of a man in casual streetwear, standing on a city street at sunset, golden hour lighting, relaxed pose, urban background with blurred buildings, trendy style, cinematic quality",
-		category: "fashion",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 3,
-		prompt: "Product photography of a luxury watch on a marble surface, studio lighting, soft shadows, product-centric composition, high-end jewelry photography style, sharp detail, isolated on neutral background",
-		category: "product",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 4,
-		prompt: "Landscape photography of a mountain range at sunrise, golden light casting long shadows, misty valleys, wide-angle perspective, majestic scenery, dramatic sky with clouds, nature photography",
-		category: "landscape",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 5,
-		prompt: "Close-up of a blooming pink flower with water droplets, macro photography, soft bokeh background, natural daylight, detailed texture, garden setting, delicate and soft style",
-		category: "nature",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 6,
-		prompt: "An elegant dinner table with white tablecloth, lit candles, fine dining setup, wine glasses, formal place settings, warm ambient lighting, luxury restaurant, fine art photography",
-		category: "lifestyle",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 7,
-		prompt: "Modern architecture photograph of a glass building with geometric patterns, sharp lines, contemporary design, blue sky in background, professional architectural photography, detail and clarity",
-		category: "architecture",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 8,
-		prompt: "A cozy home interior with wooden furniture, warm lighting, comfortable seating area, plants, minimalist decor, natural elements, inviting atmosphere, interior design photography",
-		category: "interior",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 9,
-		prompt: "Food photography of a gourmet burger with fresh lettuce, tomato, cheese, artisanal bun, on a dark plate, studio lighting, appetizing composition, professional food photography, high resolution",
-		category: "food",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 10,
-		prompt: "Action sports photo of a skateboarder performing a trick in mid-air, dynamic composition, sharp movement capture, skate park background, energy and motion, professional sports photography",
-		category: "sports",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 11,
-		prompt: "Underwater photography of a colorful coral reef with tropical fish swimming, crystal clear water, vibrant colors, natural sunlight filtering from above, marine life photography, peaceful seascape",
-		category: "nature",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 12,
-		prompt: "A sleek gaming setup with multiple monitors, RGB lighting, high-end keyboard and mouse, racing chair, ambient blue lighting, modern tech aesthetic, indoor photography",
-		category: "product",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 50 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 13,
-		prompt: "Vintage film photography of an old train station, nostalgic atmosphere, retro color grading, warm tones, architectural details, historical building, cinematic quality",
-		category: "architecture",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 14,
-		prompt: "Abstract art photograph with geometric shapes, vibrant colors, modern art installation, creative composition, contemporary art, studio lighting, artistic expression",
-		category: "abstract",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 15,
-		prompt: "A peaceful yoga session in a zen garden, person in lotus position, morning sunlight, natural plants, wooden platforms, spa atmosphere, wellness photography",
-		category: "lifestyle",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 16,
-		prompt: "High fashion runway photography showing a model wearing avant-garde designer clothing, dramatic lighting, professional makeup, confident expression, luxury fashion, studio backdrop",
-		category: "fashion",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 17,
-		prompt: "Macro photography of a butterfly wing showing intricate scales and patterns, detailed texture, vibrant colors, natural lighting, scientific photography, high magnification",
-		category: "nature",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 18,
-		prompt: "Commercial food photography of artisanal coffee with latte art, croissant, coffee shop ambiance, warm lighting, inviting composition, café aesthetic, professional styling",
-		category: "food",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 19,
-		prompt: "A professional headshot portrait with soft studio lighting, clean background, confident expression, business attire, perfect skin tone, corporate photography",
-		category: "portrait",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-	},
-	{
-		id: 20,
-		prompt: "Landscape photography of a misty forest with towering trees, fog rolling through, golden morning light, serene woodland scene, nature's tranquility, atmospheric perspective",
-		category: "landscape",
-		image_path: JSON.stringify([]),
-		created_at: new Date(Date.now() - 1 * 60 * 1000).toISOString(),
-	},
-];
-
 async function readResponseJson(response: Response) {
 	try {
 		return await response.json();
@@ -262,13 +117,6 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 			return;
 		}
 
-		if (IS_LOCAL) {
-			const prompts = DUMMY_PROMPTS.filter((p) => p.category === category);
-			setSavedPrompts(prompts);
-			setCurrentPage(1);
-			return;
-		}
-
 		const prompts = await loadSavedPrompts(category);
 		setSavedPrompts(prompts);
 		setCurrentPage(1);
@@ -292,23 +140,16 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 		const isMobile = window.matchMedia("(max-width: 720px)").matches;
 		setViewMode(isMobile ? "grid" : "table");
 
-		if (IS_LOCAL) {
-			setSavedPrompts([]);
-			const dummyCategories = [...new Set(DUMMY_PROMPTS.map((p) => p.category).filter(Boolean))] as string[];
-			setCategorySuggestions(dummyCategories);
-			setLoading(false);
-		} else {
-			loadCategorySuggestions()
-				.then((categories) => {
-					setSavedPrompts([]);
-					setCategorySuggestions(categories);
-				})
-				.catch((loadError) => {
-					console.error("Failed to load category data:", loadError);
-					setError(loadError instanceof Error ? loadError.message : "Failed to load categories");
-				})
-				.finally(() => setLoading(false));
-		}
+		loadCategorySuggestions()
+			.then((categories) => {
+				setSavedPrompts([]);
+				setCategorySuggestions(categories);
+			})
+			.catch((loadError) => {
+				console.error("Failed to load category data:", loadError);
+				setError(loadError instanceof Error ? loadError.message : "Failed to load categories");
+			})
+			.finally(() => setLoading(false));
 	}, []);
 
 	const handleSelectAll = (checked: boolean) => {
@@ -353,42 +194,18 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 
 		setSavingPrompt(true);
 		try {
-			if (IS_LOCAL) {
-				// For local testing, add directly to state
-				const newPrompt: SavedPrompt = {
-					id: Math.max(...savedPrompts.map((p) => p.id), 0) + 1,
-					prompt: manualPrompt,
-					category: manualCategory || null,
-					image_path: JSON.stringify([]),
-					created_at: new Date().toISOString(),
-				};
-				setSavedPrompts((current) => [newPrompt, ...current]);
-				setManualPrompt("");
-				setManualCategory("");
-				setManualImages([]);
-				if (imageInputRef.current) imageInputRef.current.value = "";
-				setError("");
-				setShowAddModal(false);
+			const result = await saveSavedPrompt(manualPrompt, manualCategory, manualImages);
+			setSavedPrompts((current) => [result, ...current]);
+			setManualPrompt("");
+			setManualCategory("");
+			setManualImages([]);
+			if (imageInputRef.current) imageInputRef.current.value = "";
+			setError("");
+			setShowAddModal(false);
 
-				// Update category suggestions
-				const newCategories = [...new Set([...categorySuggestions, manualCategory].filter(Boolean))];
-				setCategorySuggestions(newCategories);
-				await refreshPromptList(filterCategory);
-			} else {
-				// Production: save to API with images
-				const result = await saveSavedPrompt(manualPrompt, manualCategory, manualImages);
-				setSavedPrompts((current) => [result, ...current]);
-				setManualPrompt("");
-				setManualCategory("");
-				setManualImages([]);
-				if (imageInputRef.current) imageInputRef.current.value = "";
-				setError("");
-				setShowAddModal(false);
-
-				const [prompts, categories] = await Promise.all([loadSavedPrompts(filterCategory), loadCategorySuggestions()]);
-				setSavedPrompts(prompts);
-				setCategorySuggestions(categories);
-			}
+			const [prompts, categories] = await Promise.all([loadSavedPrompts(filterCategory), loadCategorySuggestions()]);
+			setSavedPrompts(prompts);
+			setCategorySuggestions(categories);
 		} catch (saveError) {
 			setError(saveError instanceof Error ? saveError.message : "Failed to save prompt");
 		} finally {
@@ -410,9 +227,7 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 		try {
 			if (deleteConfirm?.id) {
 				// Single delete
-				if (!IS_LOCAL) {
-					await deleteSavedPrompt(deleteConfirm.id);
-				}
+				await deleteSavedPrompt(deleteConfirm.id);
 				setSavedPrompts((current) => current.filter((p) => p.id !== deleteConfirm.id));
 				setSelectedIds((current) => {
 					const newIds = new Set(current);
@@ -421,9 +236,7 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 				});
 			} else if (deleteConfirm?.count) {
 				// Bulk delete
-				if (!IS_LOCAL) {
-					await Promise.all(Array.from(selectedIds).map((id) => deleteSavedPrompt(id)));
-				}
+				await Promise.all(Array.from(selectedIds).map((id) => deleteSavedPrompt(id)));
 				setSavedPrompts((current) => current.filter((p) => !selectedIds.has(p.id)));
 				setSelectedIds(new Set());
 			}
@@ -649,7 +462,6 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 			<div className={embedded ? "image-prompt-shell embedded" : "image-prompt-shell"}>
 				<div className="page-header">
 					<div>
-						{/* <h1>Image Prompt History {IS_LOCAL && <span style={{ fontSize: "0.6em", color: "#78e6c0", marginLeft: "8px" }}>(Test Mode)</span>}</h1> */}
 					</div>
 					{!embedded ? (
 						<button type="button" className="back-button" onClick={onBackToDashboard}>
@@ -939,25 +751,12 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 			</div>
 
 			{/* Delete Confirmation Dialog */}
-			{deleteConfirm && (
+			{deleteConfirm && createPortal(
 				<dialog
 					open
-					style={{
-						position: "fixed",
-						top: "24px",
-						left: "50%",
-						transform: "translateX(-50%)",
-						background: "#131720",
-						border: "1px solid #2a3342",
-						borderRadius: "14px",
-						boxShadow: "0 24px 80px rgba(0, 0, 0, 0.5)",
-						padding: "24px",
-						maxWidth: "min(420px, calc(100vw - 32px))",
-						width: "100%",
-						maxHeight: "calc(100vh - 48px)",
-						overflow: "auto",
-						zIndex: 1001,
-					}}
+					className="image-prompt-dialog image-prompt-dialog--compact"
+					aria-modal="true"
+					aria-label="Delete saved prompts"
 				>
 					<h2 style={{ fontSize: "1.15rem", margin: "0 0 8px", color: "#f2f5f8" }}>
 						{deleteConfirm.id ? "Delete saved prompt?" : `Delete ${deleteConfirm.count} saved prompts?`}
@@ -1010,57 +809,30 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 							{deleteConfirmLoading ? "Deleting..." : "Delete"}
 						</button>
 					</div>
-				</dialog>
+				</dialog>,
+				document.body,
 			)}
 
-			{deleteConfirm && (
+			{deleteConfirm && createPortal(
 				<div
-					style={{
-						position: "fixed",
-						top: 0,
-						left: 0,
-						right: 0,
-						bottom: 0,
-						background: "rgba(4, 6, 10, 0.72)",
-						zIndex: 1000,
-					}}
+					className="image-prompt-dialog-backdrop"
 					onClick={() => !deleteConfirmLoading && setDeleteConfirm(null)}
-				/>
+				/>,
+				document.body,
 			)}
 
 			{/* View Prompt Modal */}
-			{viewPrompt && (
+			{viewPrompt && createPortal(
 				<>
 					<div
-						style={{
-							position: "fixed",
-							top: 0,
-							left: 0,
-							right: 0,
-							bottom: 0,
-							background: "rgba(4, 6, 10, 0.72)",
-							zIndex: 1000,
-						}}
+						className="image-prompt-dialog-backdrop"
 						onClick={() => setViewPrompt(null)}
 					/>
 					<dialog
 						open
-						style={{
-							position: "fixed",
-							top: "24px",
-							left: "50%",
-							transform: "translateX(-50%)",
-							background: "#131720",
-							border: "1px solid #2a3342",
-							borderRadius: "14px",
-							boxShadow: "0 24px 80px rgba(0, 0, 0, 0.5)",
-							padding: "24px",
-							maxWidth: "min(600px, calc(100vw - 32px))",
-							width: "100%",
-							maxHeight: "80vh",
-							overflow: "auto",
-							zIndex: 1001,
-						}}
+						className="image-prompt-dialog"
+						aria-modal="true"
+						aria-label="View prompt"
 					>
 						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
 							<h2 style={{ fontSize: "1.15rem", margin: 0, color: "#f2f5f8" }}>View prompt</h2>
@@ -1174,44 +946,22 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 							</button>
 						</div>
 					</dialog>
-				</>
+				</>,
+				document.body,
 			)}
 
 			{/* View Multiple Prompts Modal */}
-			{viewMultiplePrompts && (
+			{viewMultiplePrompts && createPortal(
 				<>
 					<div
-						style={{
-							position: "fixed",
-							top: 0,
-							left: 0,
-							right: 0,
-							bottom: 0,
-							background: "rgba(4, 6, 10, 0.72)",
-							zIndex: 1000,
-						}}
+						className="image-prompt-dialog-backdrop"
 						onClick={() => setViewMultiplePrompts(false)}
 					/>
 					<dialog
 						open
-						style={{
-							position: "fixed",
-							top: "24px",
-							left: "50%",
-							transform: "translateX(-50%)",
-							background: "#131720",
-							border: "1px solid #2a3342",
-							borderRadius: "14px",
-							boxShadow: "0 24px 80px rgba(0, 0, 0, 0.5)",
-							padding: "24px",
-							maxWidth: "min(760px, calc(100vw - 32px))",
-							width: "100%",
-							maxHeight: "calc(100vh - 32px)",
-							overflow: "auto",
-							zIndex: 1001,
-							display: "flex",
-							flexDirection: "column",
-						}}
+						className="image-prompt-dialog image-prompt-dialog--wide"
+						aria-modal="true"
+						aria-label="Selected prompts"
 					>
 						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
 							<h2 style={{ fontSize: "1.15rem", margin: 0, color: "#f2f5f8" }}>Selected prompts</h2>
@@ -1325,40 +1075,22 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 							</button>
 						</div>
 					</dialog>
-				</>
+				</>,
+				document.body,
 			)}
 
 			{/* Selection Scope Dialog */}
-			{showSelectionScopeDialog && (
+			{showSelectionScopeDialog && createPortal(
 				<>
 					<div
-						style={{
-							position: "fixed",
-							top: 0,
-							left: 0,
-							right: 0,
-							bottom: 0,
-							background: "rgba(4, 6, 10, 0.72)",
-							zIndex: 1000,
-						}}
+						className="image-prompt-dialog-backdrop"
 						onClick={() => setShowSelectionScopeDialog(false)}
 					/>
 					<dialog
 						open
-						style={{
-							position: "fixed",
-							top: "24px",
-							left: "50%",
-							transform: "translateX(-50%)",
-							background: "#131720",
-							border: "1px solid #2a3342",
-							borderRadius: "14px",
-							boxShadow: "0 24px 80px rgba(0, 0, 0, 0.5)",
-							padding: "24px",
-							maxWidth: "min(420px, calc(100vw - 32px))",
-							width: "100%",
-							zIndex: 1001,
-						}}
+						className="image-prompt-dialog image-prompt-dialog--compact"
+						aria-modal="true"
+						aria-label="Select prompts"
 					>
 						<h2 style={{ fontSize: "1.15rem", margin: "0 0 8px", color: "#f2f5f8" }}>Select prompts</h2>
 						<p style={{ color: "#8f9aaa", lineHeight: "1.5", margin: 0 }}>
@@ -1428,7 +1160,8 @@ export function ImagePromptHistory({ onBackToDashboard, embedded = false }: { on
 							</button>
 						</div>
 					</dialog>
-				</>
+				</>,
+				document.body,
 			)}
 
 			{/* Save Prompt Modal */}

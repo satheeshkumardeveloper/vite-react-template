@@ -14,7 +14,7 @@ const HISTORY_JSON_SOURCE_URL = "/saved-history/entries.json";
 const POSE_JSON_SOURCE_URL = "/pose-prompt/entries.json";
 const ENVIRONMENT = import.meta.env.VITE_ENVIRONMENT?.trim() || "production";
 const isLocalMode = ENVIRONMENT === "local";
-const AI_PROMPT_MODEL = "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b";
+const AI_PROMPT_MODEL = "@cf/openai/gpt-oss-120b";
 const AI_PROMPT_MODEL_OPTIONS = [
 	{ value: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
 	{ value: "gemini-3.7-flash", label: "Gemini 3.7 Flash" },

@@ -518,6 +518,44 @@ small {
 	font-size: 0.85rem;
 }
 
+.image-prompt-dialog-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	background: rgba(4, 6, 10, 0.72);
+}
+
+.image-prompt-dialog {
+	position: fixed;
+	top: 50%;
+	left: 50%;
+	right: auto;
+	bottom: auto;
+	z-index: 1001;
+	box-sizing: border-box;
+	width: min(600px, calc(100vw - 32px));
+	max-width: none;
+	max-height: calc(100vh - 32px);
+	max-height: calc(100dvh - 32px);
+	margin: 0;
+	padding: 24px;
+	overflow: auto;
+	overscroll-behavior: contain;
+	transform: translate(-50%, -50%);
+	background: #131720;
+	border: 1px solid #2a3342;
+	border-radius: 14px;
+	box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+}
+
+.image-prompt-dialog--compact {
+	width: min(420px, calc(100vw - 32px));
+}
+
+.image-prompt-dialog--wide {
+	width: min(760px, calc(100vw - 32px));
+}
+
 /* Save prompt modal */
 .save-prompt-backdrop {
 	position: fixed;
@@ -535,8 +573,11 @@ small {
 .save-prompt-modal {
 	display: flex;
 	flex-direction: column;
+	box-sizing: border-box;
 	width: 100%;
 	max-width: 620px;
+	min-height: 0;
+	max-height: calc(100vh - 48px);
 	max-height: calc(100dvh - 48px);
 	background: #131720;
 	border: 1px solid #2a3342;
@@ -784,14 +825,16 @@ small {
 
 @media (max-width: 720px) {
 	.save-prompt-backdrop {
-		align-items: flex-end;
-		padding: 0;
+		padding: 12px;
 	}
 
 	.save-prompt-modal {
-		max-width: none;
-		max-height: 92dvh;
-		border-radius: 16px 16px 0 0;
+		max-height: calc(100vh - 24px);
+		max-height: calc(100dvh - 24px);
+	}
+
+	.image-prompt-dialog {
+		padding: 16px;
 	}
 
 	.save-prompt-head {

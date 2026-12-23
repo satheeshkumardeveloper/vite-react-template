@@ -24,55 +24,6 @@ type ConfigValues = {
 	secretKey: string;
 };
 
-const SAMPLE_MOCK_FILES: FileRecord[] = [
-	{
-		Key: "documents/project-proposal.pdf",
-		LastModified: new Date("2026-08-20"),
-		ETag: '"mock-etag-1"',
-		Size: 245678,
-		StorageClass: "STANDARD",
-	},
-	{
-		Key: "documents/budget-2026.xlsx",
-		LastModified: new Date("2026-08-18"),
-		ETag: '"mock-etag-2"',
-		Size: 156234,
-		StorageClass: "STANDARD",
-	},
-	{
-		Key: "images/screenshot-001.png",
-		LastModified: new Date("2026-08-25"),
-		ETag: '"mock-etag-3"',
-		Size: 512048,
-		StorageClass: "STANDARD",
-	},
-	{
-		Key: "images/logo.svg",
-		LastModified: new Date("2026-08-22"),
-		ETag: '"mock-etag-4"',
-		Size: 28456,
-		StorageClass: "STANDARD",
-	},
-	{
-		Key: "videos/tutorial.mp4",
-		LastModified: new Date("2026-08-15"),
-		ETag: '"mock-etag-5"',
-		Size: 87654321,
-		StorageClass: "STANDARD",
-	},
-	{
-		Key: "archive/backup-2026-08.zip",
-		LastModified: new Date("2026-08-01"),
-		ETag: '"mock-etag-6"',
-		Size: 234567890,
-		StorageClass: "STANDARD",
-	},
-];
-
-const SYSTEM_MODE: 0 | 1 =
-	typeof window !== "undefined" && /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/.test(window.location.hostname)
-		? 0
-		: 1;
 const FILE_API_BASE = "/api/files";
 const THUMB_CONCURRENCY = 6;
 const FOLDER_PANEL_DEFAULT_HEIGHT = 220;
@@ -109,11 +60,6 @@ function sanitizeFileName(name: string) {
 		.replace(/[\\/:*?"<>|]+/g, "_")
 		.replace(/\s+/g, " ")
 		.trim();
-}
-
-function withPrefix(prefix: string, fileName: string) {
-	if (!prefix) return fileName;
-	return `${prefix.replace(/^\/+|\/+$/g, "")}/${fileName}`;
 }
 
 function getUploadBasePrefix(cfgPrefix: string, targetFolderName: string) {
@@ -415,26 +361,15 @@ export function Files({ embedded }: FilesProps) {
 	const loadFilesByFolder = async (folderPath: string) => {
 		setLoadingFiles(true);
 		try {
-			if (SYSTEM_MODE === 0) {
-				// Mock mode: filter sample files by folder
-				const filtered = SAMPLE_MOCK_FILES.filter((item) => {
-					const itemFolder = getFolderPathFromKey(item.Key || "");
-					if (folderPath === "(root)") return itemFolder === "(root)";
-					return itemFolder === folderPath || itemFolder.startsWith(`${folderPath}/`);
-				});
-				const visibleFiles = filtered.filter((item) => !isThumbCacheKey(item.Key));
-				setFiles(visibleFiles);
-			} else {
-				const response = await fetch(`${FILE_API_BASE}/by-folder?folder=${encodeURIComponent(folderPath)}`, {
-					cache: "no-store",
-				});
-				if (!response.ok) {
-					throw new Error(await response.text());
-				}
-				const payload = (await response.json()) as FileRecord[];
-				const visibleFiles = payload.filter((item) => !isThumbCacheKey(item.Key));
-				setFiles(visibleFiles);
+			const response = await fetch(`${FILE_API_BASE}/by-folder?folder=${encodeURIComponent(folderPath)}`, {
+				cache: "no-store",
+			});
+			if (!response.ok) {
+				throw new Error(await response.text());
 			}
+			const payload = (await response.json()) as FileRecord[];
+			const visibleFiles = payload.filter((item) => !isThumbCacheKey(item.Key));
+			setFiles(visibleFiles);
 			setSelectedKeys([]);
 			setStatusMessage(`Loaded files from ${folderPath}.`, "ok");
 		} catch (error) {
@@ -460,20 +395,9 @@ export function Files({ embedded }: FilesProps) {
 	};
 
 	const getDownloadUrl = async (key: string, forceDownload = false) => {
-		if (SYSTEM_MODE === 0) {
-			return `data:text/plain,Mock%20Download:%20${encodeURIComponent(key)}`;
-		}
 		const params = new URLSearchParams({ key });
 		if (forceDownload) params.set("download", "1");
 		return `${FILE_API_BASE}/download?${params.toString()}`;
-	};
-
-	const getObjectKeyFromFile = (file: File, prefix: string) => {
-		const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath && (file as File & { webkitRelativePath?: string }).webkitRelativePath.trim()
-			? (file as File & { webkitRelativePath?: string }).webkitRelativePath
-			: file.name;
-		const normalizedPath = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
-		return withPrefix(prefix, normalizedPath);
 	};
 
 	const addFileFromUrl = async () => {
@@ -556,23 +480,12 @@ export function Files({ embedded }: FilesProps) {
 	const loadFolders = async () => {
 		try {
 			setStatusMessage("Loading folder structure...");
-			let folderList: string[] = [];
-			if (SYSTEM_MODE === 0) {
-				// Mock mode: extract folders from sample files
-				const folderSet = new Set<string>();
-				for (const item of SAMPLE_MOCK_FILES) {
-					const folderPath = getFolderPathFromKey(item.Key || "");
-					if (folderPath && folderPath !== "(root)" && !folderPath.startsWith("thumbs")) folderSet.add(folderPath);
-				}
-				folderList = Array.from(folderSet).sort((a, b) => a.localeCompare(b));
-			} else {
-				const response = await fetch(`${FILE_API_BASE}/folders`, { cache: "no-store" });
-				if (!response.ok) {
-					throw new Error(await response.text());
-				}
-				const payload = (await response.json()) as { folders: string[] };
-				folderList = payload.folders || [];
+			const response = await fetch(`${FILE_API_BASE}/folders`, { cache: "no-store" });
+			if (!response.ok) {
+				throw new Error(await response.text());
 			}
+			const payload = (await response.json()) as { folders: string[] };
+			const folderList = payload.folders || [];
 			// Store all folders for tree display
 			setAllFolders(folderList);
 			setUploadFolderOptions(folderList);
@@ -606,17 +519,13 @@ export function Files({ embedded }: FilesProps) {
 			setShowDeleteLoader(true);
 			setDeleteLoaderText(`Deleting ${selectedKeys.length} file${selectedKeys.length === 1 ? "" : "s"}...`);
 			try {
-				if (SYSTEM_MODE === 0) {
-					setFiles((prev) => prev.filter((item) => !selectedKeys.includes(item.Key)));
-				} else {
-					const response = await fetch(FILE_API_BASE, {
-						method: "DELETE",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ keys: selectedKeys }),
-					});
-					if (!response.ok) {
-						throw new Error(await response.text());
-					}
+				const response = await fetch(FILE_API_BASE, {
+					method: "DELETE",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ keys: selectedKeys }),
+				});
+				if (!response.ok) {
+					throw new Error(await response.text());
 				}
 				setSelectedKeys([]);
 				setStatusMessage(`Deleted ${selectedKeys.length} selected file${selectedKeys.length === 1 ? "" : "s"}.`, "ok");
@@ -669,58 +578,40 @@ export function Files({ embedded }: FilesProps) {
 			setUploadProgress({ visible: true, percent: 0, label: "Preparing upload..." });
 			const targetFolderName = uploadFolderName.trim();
 			const uploadBasePrefix = getUploadBasePrefix(settings.prefix, targetFolderName);
-			if (SYSTEM_MODE === 0) {
-				for (let i = 0; i < selectedItems.length; i++) {
-					const file = selectedItems[i];
-					const key = getObjectKeyFromFile(file, uploadBasePrefix);
-					setFiles((prev) => [...prev, { Key: key, LastModified: new Date(), ETag: `"mock-etag-${Date.now()}-${i}"`, Size: file.size, StorageClass: "STANDARD" }]);
-					const progress = ((i + 1) / selectedItems.length) * 100;
-					setUploadProgress({ visible: true, percent: progress, label: `Uploading ${i + 1}/${selectedItems.length}...` });
-				}
-				setStatusMessage(`Upload complete (${selectedItems.length} file${selectedItems.length === 1 ? "" : "s"}).`, "ok");
-				if (fileInputRef.current) fileInputRef.current.value = "";
-				if (folderInputRef.current) folderInputRef.current.value = "";
-				setPastedImages([]);
-				setUrlFiles([]);
-				setUploadFolderName("");
-				setUploadProgress({ visible: false, percent: 100, label: "Upload complete" });
-				await loadFolders();
-			} else {
-				const formData = new FormData();
-				formData.append("prefix", uploadBasePrefix);
-				
-				// Include S3 credentials
-				if (settings.endpoint) formData.append("endpoint", settings.endpoint);
-				if (settings.bucket) formData.append("bucket", settings.bucket);
-				if (settings.region) formData.append("region", settings.region);
-				if (settings.accessKey) formData.append("accessKey", settings.accessKey);
-				if (settings.secretKey) formData.append("secretKey", settings.secretKey);
-				
-				for (let i = 0; i < selectedItems.length; i++) {
-					const file = selectedItems[i];
-					formData.append("files", file, file.name);
-					const progress = ((i + 1) / selectedItems.length) * 50;
-					setUploadProgress({ visible: true, percent: progress, label: `Preparing ${i + 1}/${selectedItems.length}...` });
-				}
-				
-				setUploadProgress({ visible: true, percent: 50, label: "Sending to server..." });
-				const response = await fetch(`${FILE_API_BASE}/upload`, {
-					method: "POST",
-					body: formData,
-				});
-				if (!response.ok) {
-					throw new Error(await response.text());
-				}
-				setUploadProgress({ visible: true, percent: 100, label: "Upload complete" });
-				setStatusMessage(`Upload complete (${selectedItems.length} file${selectedItems.length === 1 ? "" : "s"}).`, "ok");
-				if (fileInputRef.current) fileInputRef.current.value = "";
-				if (folderInputRef.current) folderInputRef.current.value = "";
-				setPastedImages([]);
-				setUrlFiles([]);
-				setUploadFolderName("");
-				setTimeout(() => setUploadProgress({ visible: false, percent: 0, label: "Preparing upload..." }), 800);
-				await loadFolders();
+			const formData = new FormData();
+			formData.append("prefix", uploadBasePrefix);
+
+			// Include S3 credentials
+			if (settings.endpoint) formData.append("endpoint", settings.endpoint);
+			if (settings.bucket) formData.append("bucket", settings.bucket);
+			if (settings.region) formData.append("region", settings.region);
+			if (settings.accessKey) formData.append("accessKey", settings.accessKey);
+			if (settings.secretKey) formData.append("secretKey", settings.secretKey);
+
+			for (let i = 0; i < selectedItems.length; i++) {
+				const file = selectedItems[i];
+				formData.append("files", file, file.name);
+				const progress = ((i + 1) / selectedItems.length) * 50;
+				setUploadProgress({ visible: true, percent: progress, label: `Preparing ${i + 1}/${selectedItems.length}...` });
 			}
+
+			setUploadProgress({ visible: true, percent: 50, label: "Sending to server..." });
+			const response = await fetch(`${FILE_API_BASE}/upload`, {
+				method: "POST",
+				body: formData,
+			});
+			if (!response.ok) {
+				throw new Error(await response.text());
+			}
+			setUploadProgress({ visible: true, percent: 100, label: "Upload complete" });
+			setStatusMessage(`Upload complete (${selectedItems.length} file${selectedItems.length === 1 ? "" : "s"}).`, "ok");
+			if (fileInputRef.current) fileInputRef.current.value = "";
+			if (folderInputRef.current) folderInputRef.current.value = "";
+			setPastedImages([]);
+			setUrlFiles([]);
+			setUploadFolderName("");
+			setTimeout(() => setUploadProgress({ visible: false, percent: 0, label: "Preparing upload..." }), 800);
+			await loadFolders();
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			setStatusMessage(`Upload failed: ${message}`, "error");
@@ -803,17 +694,13 @@ export function Files({ embedded }: FilesProps) {
 			setShowDeleteLoader(true);
 			setDeleteLoaderText(`Deleting ${key}...`);
 			try {
-				if (SYSTEM_MODE === 0) {
-					setFiles((prev) => prev.filter((item) => item.Key !== key));
-				} else {
-					const response = await fetch(FILE_API_BASE, {
-						method: "DELETE",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ keys: [key] }),
-					});
-					if (!response.ok) {
-						throw new Error(await response.text());
-					}
+				const response = await fetch(FILE_API_BASE, {
+					method: "DELETE",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ keys: [key] }),
+				});
+				if (!response.ok) {
+					throw new Error(await response.text());
 				}
 				setStatusMessage("File deleted.", "ok");
 				await loadFilesByFolder(folderFilter);
@@ -883,10 +770,6 @@ export function Files({ embedded }: FilesProps) {
 
 		const loadOne = async (file: FileRecord) => {
 			try {
-				if (SYSTEM_MODE === 0) {
-					publishThumb(file.Key, "/static-workers/images.jpg");
-					return;
-				}
 				const signedUrl = await getDownloadUrl(file.Key, false);
 				const thumbUrl = await loadThumbWithCache(settings, file.Key, signedUrl);
 				publishThumb(file.Key, thumbUrl);
